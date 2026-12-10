@@ -50,6 +50,7 @@ export const activate = (context: vscode.ExtensionContext): void => {
     onLog,
     onStatusChange: (status) => statusBar.update(status),
     vscodeNodeCommand: process.execPath,
+    extensionPath: context.extensionPath,
   });
 
   const readThemeVariant = (): ThemeVariant | null => {

@@ -183,7 +183,8 @@
     "type-check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.webview.json",
     "lint": "eslint \"./src/**/*.{ts,tsx}\" \"./webview/**/*.{ts,tsx}\" --config ../../eslint.config.js",
     "test": "bun test --isolate",
-    "package": "vsce package --no-dependencies"
+    "stage-server": "node scripts/stage-server.mjs",
+    "package": "bun run stage-server && vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/vscode": "^1.85.0",

@@ -127,6 +127,22 @@ describe('discoverServer', () => {
     expect(found?.source).toContain('workspace');
   });
 
+  test('falls back to the bundled tree when nothing else is found', () => {
+    const found = discoverServer({ bundledDir: packageDir, env: {} as NodeJS.ProcessEnv });
+    expect(found?.cliPath).toBe(cliInPackage);
+    expect(found?.source).toContain('bundled');
+  });
+
+  test('prefers an open checkout over the bundled tree', () => {
+    const found = discoverServer({
+      workspaceRoots: [nestedWorkspace],
+      bundledDir: packageDir,
+      env: {} as NodeJS.ProcessEnv,
+    });
+    expect(found?.cliPath).toBe(repoCli);
+    expect(found?.source).toContain('workspace');
+  });
+
   test('finds a repo checkout in a top-level subfolder of the opened folder', () => {
     // Simulates opening the parent of a repository checkout.
     const parent = mkdtempSync(path.join(tmpdir(), 'pichamber-vscode-parent-'));

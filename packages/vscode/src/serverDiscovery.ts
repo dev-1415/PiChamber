@@ -1,9 +1,9 @@
 // Discovery of a runnable @pi-chamber/web package for the managed server.
 //
-// The extension never bundles the server itself: the web package pulls the
-// pinned Pi SDK and native terminal modules, so it is located on disk and
-// spawned as a child process (the same shape the desktop app uses with its
-// bundled resources, minus the bundle).
+// The server is located on disk and spawned as a child process: the pinned
+// Pi SDK and production dependencies ship inside the vsix as a staged tree
+// (dist/server, the last-resort source), while a machine install, PATH shim,
+// or open checkout wins first so development keeps running its own code.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -24,6 +24,9 @@ export interface DiscoveryInput {
   workspaceRoots?: string[];
   /** Environment override used by the dev workflow. */
   env?: NodeJS.ProcessEnv;
+  /** The server tree staged inside the extension (dist/server), the last
+   *  resort so a machine with only a JS runtime on PATH still runs one. */
+  bundledDir?: string;
 }
 
 /** Relative locations of the CLI inside a candidate directory. */
@@ -214,5 +217,13 @@ export const discoverServer = (input: DiscoveryInput = {}): DiscoveredServer | n
   const fromShim = discoverFromPathShim(env);
   if (fromShim) return fromShim;
 
-  return discoverFromWorkspace(input.workspaceRoots ?? []);
+  const fromWorkspace = discoverFromWorkspace(input.workspaceRoots ?? []);
+  if (fromWorkspace) return fromWorkspace;
+
+  // Last resort: the tree staged inside the extension itself.
+  if (input.bundledDir) {
+    const fromBundled = resolveCliInDirectory(input.bundledDir);
+    if (fromBundled) return { ...fromBundled, source: `bundled (${input.bundledDir})` };
+  }
+  return null;
 };

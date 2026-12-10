@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { WebSocketServer } from 'ws';
 import {
   TERMINAL_WS_MAX_PAYLOAD_BYTES,
@@ -45,14 +46,47 @@ export function createTerminalRuntime({
   let wsServer = new WebSocketServer({ noServer: true, maxPayload: TERMINAL_WS_MAX_PAYLOAD_BYTES });
   const shellResolver = createTerminalShellResolver({ fs, path, searchPathFor, isExecutable, buildAugmentedPath });
 
+  // A server tree shipped inside the extension carries no native addons; a
+  // Pi install on PATH usually ships a node-pty we can require instead.
+  const loadPtyFromPiInstall = () => {
+    const separator = process.platform === 'win32' ? ';' : ':';
+    const names = process.platform === 'win32' ? ['pi.exe', 'pi.cmd', 'pi.ps1', 'pi'] : ['pi'];
+    for (const dir of (process.env.PATH || process.env.Path || '').split(separator)) {
+      if (!dir) continue;
+      for (const name of names) {
+        const shim = path.join(dir, name);
+        if (!fs.existsSync(shim)) continue;
+        let packageDir = null;
+        try {
+          const content = fs.readFileSync(shim, 'utf8');
+          const match = content.match(/(@earendil-works[\\/]+pi-coding-agent[\\/]+)/);
+          if (match) packageDir = path.resolve(dir, match[1].replace(/[\\/]/g, path.sep));
+        } catch { /* a binary or unreadable shim yields nothing */ }
+        if (!packageDir || !fs.existsSync(packageDir)) continue;
+        const modulesDir = path.resolve(packageDir, '..', '..', 'node_modules');
+        try {
+          const pty = createRequire(path.join(modulesDir, 'pichamber-pty-bridge.js'))('node-pty');
+          if (typeof pty?.spawn === 'function') return { spawn: pty.spawn, backend: 'node-pty' };
+        } catch { /* keep looking */ }
+      }
+    }
+    return null;
+  };
+
   const getPtyProvider = async () => {
     if (!ptyProviderPromise) {
       ptyProviderPromise = loadPtyProvider ? loadPtyProvider() : (async () => {
         if (typeof globalThis.Bun !== 'undefined') {
           try { const pty = await import('bun-pty'); return { spawn: pty.spawn, backend: 'bun-pty' }; } catch { /* fall through */ }
         }
-        const pty = await import('node-pty');
-        return { spawn: pty.spawn, backend: 'node-pty' };
+        try {
+          const pty = await import('node-pty');
+          return { spawn: pty.spawn, backend: 'node-pty' };
+        } catch {
+          const fromPi = loadPtyFromPiInstall();
+          if (fromPi) return fromPi;
+          throw new Error('No pty backend found: install node-pty beside the server, or install Pi (pi on PATH)');
+        }
       })();
     }
     return ptyProviderPromise;

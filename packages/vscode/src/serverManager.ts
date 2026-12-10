@@ -10,6 +10,7 @@
 // In both modes the webview only ever sees the loopback proxy origin.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer as createNetServer } from 'node:net';
+import path from 'node:path';
 import { discoverServer } from './serverDiscovery';
 import { selectServerRuntime } from './serverRuntime';
 import { ServerProxy, type ProxyTarget } from './serverProxy';
@@ -45,6 +46,8 @@ export interface ServerManagerOptions {
   vscodeNodeCommand?: string;
   /** Health probe budget for the managed spawn; defaults to 120s. */
   healthTimeoutMs?: number;
+  /** Extension install path; dist/server holds the staged fallback tree. */
+  extensionPath: string;
 }
 
 const HEALTH_POLL_INTERVAL_MS = 400;
@@ -102,6 +105,8 @@ export class PiChamberServerManager {
   #vscodeNodeCommand: string | undefined;
 
   #healthTimeoutMs: number;
+  /** Extension install path; dist/server holds the staged fallback tree. */
+  #extensionPath: string;
 
   #proxy: ServerProxy;
 
@@ -136,6 +141,7 @@ export class PiChamberServerManager {
     this.#onStatusChange = options.onStatusChange;
     this.#vscodeNodeCommand = options.vscodeNodeCommand;
     this.#healthTimeoutMs = options.healthTimeoutMs ?? DEFAULT_HEALTH_TIMEOUT_MS;
+    this.#extensionPath = options.extensionPath;
     this.#proxy = new ServerProxy({
       getTarget: () => this.#currentTarget(),
       onLog: (message) => this.#onLog(`[proxy] ${message}`),
@@ -266,6 +272,7 @@ export class PiChamberServerManager {
     const discovered = discoverServer({
       serverPath: config.serverPath,
       workspaceRoots: config.workspaceRoots,
+      bundledDir: path.join(this.#extensionPath, 'dist', 'server'),
     });
     if (!discovered) {
       throw new Error(
