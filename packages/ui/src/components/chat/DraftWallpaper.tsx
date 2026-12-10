@@ -73,21 +73,21 @@ export const DraftWallpaper: React.FC<{ fade: WallpaperFade }> = ({ fade }) => {
 };
 
 /**
- * The same wallpaper at the top of an open session, when turned on: fainter,
- * faded out well above the messages and composer, and always still, so a
- * session never spends a frame on it while you read or it works.
+ * The same wallpaper at the top of an open session: fainter, faded out well
+ * above the messages and composer, and always still, so a session never
+ * spends a frame on it while you read or it works. The wallpaper setting
+ * changes it directly; there is no separate opt-in.
  */
 export const SessionWallpaper: React.FC = () => {
-  const enabled = useUIStore((state) => state.draftWallpaperInSessions);
   const { wallpaper, picture, empty } = useWallpaperChoice();
-  if (!enabled || empty) return null;
+  if (empty) return null;
   return (
     <WallpaperCanvas
       wallpaper={wallpaper}
       picture={picture}
       moving={false}
       // A quarter strength: it is a tint behind text, not a picture to look at.
-      className="absolute inset-0 -z-10 opacity-25"
+      className="absolute inset-0 -z-10 opacity-60"
       fade="session"
     />
   );

@@ -31,6 +31,8 @@ export interface ComposerFooterProps {
     leadingExtra?: React.ReactNode;
     /** `composer.toggles` plugin slot: after the leading controls (stacked footer), beside Send (mobile). */
     pluginToggles?: React.ReactNode;
+    /** The permission auto-accept shield: beside the attach controls (OpenChamber's left group). */
+    permissionControl?: React.ReactNode;
     trailingExtra?: React.ReactNode;
     actionsOverride?: React.ReactNode;
 
@@ -77,6 +79,7 @@ export function ComposerFooter(props: ComposerFooterProps) {
         children,
         leadingExtra,
         pluginToggles,
+        permissionControl,
         trailingExtra,
         actionsOverride,
         footerPaddingClass,
@@ -144,6 +147,7 @@ export function ComposerFooter(props: ComposerFooterProps) {
                     <div className="flex w-full items-center justify-between gap-x-1.5">
                         <div className={cn('composer-mobile-actions flex min-w-0 items-center gap-x-2 overflow-x-auto pl-1', pluginToggles ? 'flex-1' : null)} data-no-drawer-swipe="true">
                             {attachments}
+                            {permissionControl}
                             {leadingExtra ? (
                                 <div
                                     // With a plugin button beside Send, the strip fills the free
@@ -205,6 +209,7 @@ export function ComposerFooter(props: ComposerFooterProps) {
                 {/* Grows only for plugin toggles, which need the free space to measure. */}
                 <div className={cn('flex min-w-0 items-center', pluginToggles ? 'flex-1' : null, footerGapClass)}>
                     {attachments}
+                    {permissionControl}
                     {leadingExtra ? (
                         <div
                             className={cn('w-max min-w-0 shrink-0', isSending && 'pointer-events-none opacity-60')}

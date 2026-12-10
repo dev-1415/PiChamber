@@ -324,6 +324,44 @@ describe("PiService", () => {
     expect(await client.setPiChamberDefaults({ defaultThinking: "high" })).toEqual({ pichamber: { version: 1, defaultThinking: "high" } })
   })
 
+  test("reads and writes Pi compaction settings", async () => {
+    const defaults = { enabled: true, reserveTokens: 16384, keepRecentTokens: 20000 }
+    installFetchMock((call) => {
+      if (call.url === "/api/pi/compaction-settings" && call.init?.method === "GET") {
+        return jsonResponse({ compaction: { enabled: null, reserveTokens: null, keepRecentTokens: null }, defaults })
+      }
+      if (call.url === "/api/pi/compaction-settings" && call.init?.method === "PUT") {
+        expect(JSON.parse(call.init.body as string)).toEqual({ reserveTokens: 32768 })
+        return jsonResponse({ compaction: { enabled: null, reserveTokens: 32768, keepRecentTokens: null }, defaults })
+      }
+      return jsonResponse({ error: { code: "DAEMON_REQUEST_FAILED" } }, { status: 500 })
+    })
+    const client = new PiService()
+    expect(await client.getCompactionSettings()).toEqual({ compaction: { enabled: null, reserveTokens: null, keepRecentTokens: null }, defaults })
+    expect(await client.setCompactionSettings({ reserveTokens: 32768 })).toEqual({ compaction: { enabled: null, reserveTokens: 32768, keepRecentTokens: null }, defaults })
+  })
+
+  test("reads and installs catalog skills", async () => {
+    installFetchMock((call) => {
+      if (call.url === "/api/pi/skills/catalog") {
+        return jsonResponse({ sources: [{ id: "anthropic", label: "Anthropic", description: "d" }] })
+      }
+      if (call.url.startsWith("/api/pi/skills/catalog/items")) {
+        return jsonResponse({ items: [{ name: "brave-search", description: "", directory: "brave-search" }] })
+      }
+      if (call.url === "/api/pi/skills/catalog/install" && call.init?.method === "POST") {
+        expect(JSON.parse(call.init.body as string)).toEqual({ source: "anthropic", skill: "brave-search", scope: "global" })
+        return jsonResponse({ installed: { name: "brave-search", location: "global" } })
+      }
+      return jsonResponse({ error: { code: "DAEMON_REQUEST_FAILED" } }, { status: 500 })
+    })
+    const client = new PiService()
+    expect((await client.getSkillsCatalog()).sources[0].id).toBe("anthropic")
+    expect((await client.getSkillsCatalogItems("anthropic")).items[0].name).toBe("brave-search")
+    expect(await client.installCatalogSkill({ source: "anthropic", skill: "brave-search", scope: "global" }))
+      .toEqual({ name: "brave-search", location: "global" })
+  })
+
   test("uses the typed native resource routes", async () => {
     installFetchMock((call) => {
       if (call.url === "/api/pi/resources" && call.init?.method === "GET") {

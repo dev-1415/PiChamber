@@ -18,6 +18,8 @@ type Props = {
   handleOpenDirectoryDialog: () => void;
   onOpenArchive: () => void;
   onOpenSettings?: () => void;
+  onNewSessionHeader?: () => void;
+  onOpenMultiRun?: () => void;
         onOpenInstances?: () => void;
         instanceLabel?: string | null;
         onOpenUpdate?: () => void;
@@ -43,6 +45,8 @@ export function SidebarHeader(props: Props): React.ReactNode {
     handleOpenDirectoryDialog,
     onOpenArchive,
     onOpenSettings,
+    onNewSessionHeader,
+    onOpenMultiRun,
     onOpenInstances,
     instanceLabel,
     onOpenUpdate,
@@ -112,6 +116,38 @@ export function SidebarHeader(props: Props): React.ReactNode {
     </Tooltip>
   ) : null;
 
+  const multiRunButton = !mobileVariant && onOpenMultiRun ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onOpenMultiRun}
+          className={actionClassName}
+          aria-label={"Run on several models"}
+        >
+          <Icon name="stack" className={headerActionIconClass} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={4}><p>{"Run on several models"}</p></TooltipContent>
+    </Tooltip>
+  ) : null;
+
+  const newSessionButton = !mobileVariant && onNewSessionHeader ? (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onNewSessionHeader}
+          className={actionClassName}
+          aria-label={"New session"}
+        >
+          <Icon name="add" className={headerActionIconClass} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={4}><p>{"New session"}</p></TooltipContent>
+    </Tooltip>
+  ) : null;
+
   const updateButton = onOpenUpdate ? (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -146,6 +182,8 @@ export function SidebarHeader(props: Props): React.ReactNode {
             ) : (
               <>
                 {settingsButton}
+                {multiRunButton}
+                {newSessionButton}
                 {updateButton}
               </>
             )}

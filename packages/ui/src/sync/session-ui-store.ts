@@ -19,6 +19,7 @@ import { useProjectsStore } from "@/stores/useProjectsStore"
 import { buildAvailableWorktreesByProject, useWorktreeStore } from "@/stores/useWorktreeStore"
 import { useDirectoryStore } from "@/stores/useDirectoryStore"
 import { useSessionFoldersStore } from "@/stores/useSessionFoldersStore"
+import { useMultiRunStore } from "@/stores/multiRunLaunchStore"
 import { getDeferredSafeStorage } from "@/stores/utils/safeStorage"
 import { markPendingUserSendAnimation } from "@/lib/userSendAnimation"
 import { normalizePath } from "@/lib/pathNormalization"
@@ -133,6 +134,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
   error: null,
   webUICreatedSessions: new Set(),
   sessionAbortFlags: new Map(),
+  sessionPermissionAutoAccept: {},
   sendingNewSessionDraftId: null,
   pendingChangesBarDismissed: new Map(),
 
@@ -239,6 +241,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
       error: null,
       sendingNewSessionDraftId: null,
       sessionAbortFlags: new Map(),
+      sessionPermissionAutoAccept: {},
       pendingChangesBarDismissed: new Map(),
     })
     if (restoredSessionId) {
@@ -514,6 +517,16 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
       return { newSessionDraft: { ...s.newSessionDraft, permissionAutoAcceptEnabled: enabled } }
     }),
 
+  setSessionPermissionAutoAcceptEnabled: (sessionId, enabled) =>
+    set((s) => {
+      const current = s.sessionPermissionAutoAccept[sessionId] === true
+      if (current === enabled) return s
+      const next = { ...s.sessionPermissionAutoAccept }
+      if (enabled) next[sessionId] = true
+      else delete next[sessionId]
+      return { sessionPermissionAutoAccept: next }
+    }),
+
   acknowledgeSessionAbort: (sessionId) =>
     set((s) => {
       const flags = new Map(s.sessionAbortFlags)
@@ -753,6 +766,13 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
       const session = await createSessionAction(title, dir, parentID ?? null, metadata)
       if (!session) return null
 
+      // The shield's draft choice carries into the session it creates.
+      if (draft.permissionAutoAcceptEnabled === true) {
+        set((s) => ({
+          sessionPermissionAutoAccept: { ...s.sessionPermissionAutoAccept, [session.id]: true },
+        }))
+      }
+
       if (options?.closeDraft !== false && get().newSessionDraft === draft) {
         get().closeNewSessionDraft()
       }
@@ -794,6 +814,12 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
     const current = get().currentSessionId
     if (current && result.deletedIds.includes(current)) {
       get().openNewSessionDraft()
+    }
+    if (result.deletedIds.length > 0) {
+      // Deleted sessions may be multi-run lanes or fusions; the server
+      // drops their membership, so re-read the groups instead of keeping
+      // ghost rows behind.
+      void useMultiRunStore.getState().load({ refresh: true })
     }
     return result
   },
@@ -968,4 +994,21 @@ if (typeof window !== "undefined") {
     })
     persistDraftTarget({ projectId: selectedProjectId, directory })
   })
+}
+
+/**
+ * The shield's effective state for a target: an open draft's own choice
+ * while a draft is open, the session's flag otherwise. The composer shield
+ * reads this; the auto-accept hook reads the session flag directly.
+ */
+export const selectPermissionAutoAcceptEnabled = (
+  state: {
+    newSessionDraft: NewSessionDraftState | null
+    sessionPermissionAutoAccept: Record<string, boolean>
+  },
+  sessionId: string | null,
+): boolean => {
+  const draft = state.newSessionDraft
+  if (draft?.open) return draft.permissionAutoAcceptEnabled === true
+  return sessionId ? state.sessionPermissionAutoAccept[sessionId] === true : false
 }

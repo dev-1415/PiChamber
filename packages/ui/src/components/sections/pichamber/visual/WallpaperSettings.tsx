@@ -102,8 +102,6 @@ export const WallpaperSettings: React.FC = () => {
   const motion = useUIStore((state) => state.draftWallpaperMotion);
   const setMotion = useUIStore((state) => state.setDraftWallpaperMotion);
   const showPicture = useUIStore((state) => state.draftWallpaperPicture);
-  const inSessions = useUIStore((state) => state.draftWallpaperInSessions);
-  const setInSessions = useUIStore((state) => state.setDraftWallpaperInSessions);
   const setShowPicture = useUIStore((state) => state.setDraftWallpaperPicture);
   const pictureVersion = useUIStore((state) => state.draftWallpaperImageVersion);
   const setPictureVersion = useUIStore((state) => state.setDraftWallpaperImageVersion);
@@ -231,21 +229,6 @@ export const WallpaperSettings: React.FC = () => {
       </SettingsInset>
 
       <div className="space-y-3">
-        {/* Always shown so search can find it; with nothing chosen there is nothing to show. */}
-        <SettingsInset settingsItem="appearance.wallpaper-sessions" className="pt-0">
-          <SettingsCheckboxRow
-            checked={inSessions}
-            onChange={(enabled) => {
-              setInSessions(enabled);
-              void updateDesktopSettings({ draftWallpaperInSessions: enabled });
-            }}
-            disabled={wallpaper === 'none' && !(showPicture && pictureVersion)}
-            label={'Show in open sessions'}
-            info={'Also show the wallpaper at the top of open sessions: fainter, faded out above the messages, and always still.'}
-            ariaLabel={'Show wallpaper in open sessions'}
-          />
-        </SettingsInset>
-
         {/* Always shown so search can find it; it has nothing to move for None or Grain. */}
         <SettingsInset settingsItem="appearance.wallpaper-motion" className="pt-0">
           <SettingsCheckboxRow

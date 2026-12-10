@@ -70,17 +70,15 @@ export const ArchiveAndDeleteFields: React.FC<ArchiveAndDeleteFieldsProps> = ({
             className="w-20 tabular-nums"
           />
           <span className={SETTINGS_NUMBER_UNIT_CLASS}>{dayUnit(archiveAfterDays)}</span>
-          {archiveOff ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              className="ml-1 !font-normal"
-              onClick={() => onArchiveAfterDaysChange(SUGGESTED_ARCHIVE_DAYS)}
-            >
-              {"Turn on"}
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="ml-1 !font-normal"
+            onClick={() => onArchiveAfterDaysChange(archiveOff ? SUGGESTED_ARCHIVE_DAYS : 0)}
+          >
+            {archiveOff ? "Turn on" : "Turn off"}
+          </Button>
         </div>
       </SettingsFieldRow>
 
@@ -105,6 +103,15 @@ export const ArchiveAndDeleteFields: React.FC<ArchiveAndDeleteFieldsProps> = ({
             className="w-20 tabular-nums"
           />
           <span className={SETTINGS_NUMBER_UNIT_CLASS}>{`${dayUnit(deleteAfterDays)} after archiving`}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            className="ml-1 !font-normal"
+            onClick={() => onDeleteAfterDaysChange(deleteOff ? SUGGESTED_DELETE_DAYS : 0)}
+          >
+            {deleteOff ? "Turn on" : "Turn off"}
+          </Button>
         </div>
       </SettingsFieldRow>
     </>

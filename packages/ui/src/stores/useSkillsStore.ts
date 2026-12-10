@@ -26,6 +26,8 @@ interface SkillsStore {
   selectedSkillName: string | null;
   skills: DiscoveredSkill[];
   isLoading: boolean;
+  /** True when the last load failed; the page shows an error, not an empty state. */
+  loadFailed: boolean;
   setSelectedSkill: (name: string | null) => void;
   loadSkills: () => Promise<boolean>;
   renameSkill: (name: string, newName: string) => Promise<boolean>;
@@ -62,6 +64,7 @@ export const useSkillsStore = create<SkillsStore>()(
         selectedSkillName: null,
         skills: [],
         isLoading: false,
+        loadFailed: false,
         setSelectedSkill: (name) => set({ selectedSkillName: name }),
         loadSkills: async () => {
           const runtimeKey = getRuntimeKey();
@@ -88,6 +91,7 @@ export const useSkillsStore = create<SkillsStore>()(
               set((state) => ({
                 skills,
                 isLoading: false,
+                loadFailed: false,
                 ...(state.selectedSkillName && !skills.some((skill) => skill.name === state.selectedSkillName)
                   ? { selectedSkillName: null }
                   : {}),
@@ -95,7 +99,7 @@ export const useSkillsStore = create<SkillsStore>()(
               loadedAtByKey.set(runtimeKey, Date.now());
               return true;
             } catch {
-              set({ isLoading: false });
+              set({ isLoading: false, loadFailed: true });
               return false;
             }
           })();

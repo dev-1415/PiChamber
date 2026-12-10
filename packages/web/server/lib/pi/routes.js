@@ -15,6 +15,10 @@ import {
 import { listPiCustomThemes } from './custom-themes.js';
 import { readUpdateJob } from '../update-job-store.js';
 import { createPiSettingsStore } from './settings-store.js';
+import { createPiSkillsCatalog } from './skills-catalog.js';
+import { createPiMultiRunStore } from './multi-run-store.js';
+import { randomUUID } from 'node:crypto';
+import { getAgentDir } from '@earendil-works/pi-coding-agent';
 import { isPiThinkingLevel } from './thinking-levels.js';
 import { createPiSessionFoldersStore } from './session-folders-store.js';
 import { createPiSessionShelfStore } from './session-shelf-store.js';
@@ -36,6 +40,7 @@ import { ENGINE_HANDLER_COMMANDS, ENGINE_UNSUPPORTED_OPERATION, isValidEngineId 
 import { normalizeOpenRequestUrl } from './session-daemon/open-request.js';
 import { createPiDaemonPool, MAIN_DAEMON_KEY, publicDaemonStreamId } from './session-daemon/daemon-pool.js';
 import { decodePiEventCursor, subscribeMergedPiEvents } from './merged-event-stream.js';
+import { createPiServerEventBus } from './server-event-bus.js';
 import { registerPiSandboxRoutes } from './sandbox/sandbox-routes.js';
 import { MAX_CONTROLS_PER_SESSION, parseComposerControl } from './session-daemon/extension-controls.js';
 import { MAX_PANELS_PER_SESSION, normalizeExtensionPanel, normalizeExtensionPanelEvent } from './session-daemon/extension-panels.js';
@@ -1383,6 +1388,14 @@ const requestSessionOperation = async (req, res, daemonPool, command, payload = 
  * /api middleware is registered by the server composition root before these
  * adapters.
  */
+const writeCatalogError = (res, error) => {
+  const status = typeof error?.status === 'number' && error.status >= 400 && error.status < 600
+    ? error.status
+    : 500;
+  const code = typeof error?.code === 'string' ? error.code : 'CATALOG_UNAVAILABLE';
+  res.status(status).json({ error: { code } });
+};
+
 export const registerPiRuntimeRoutes = (app, {
   getPiSessionDaemonRuntime,
   // Which daemon serves a request (session-daemon/daemon-pool.js). Without
@@ -1398,6 +1411,8 @@ export const registerPiRuntimeRoutes = (app, {
   archiveStore = createPiArchiveStore(),
   attachmentStore = createPiAttachmentStore(),
   settingsStore = createPiSettingsStore(),
+  skillsCatalog = createPiSkillsCatalog({ agentDir: getAgentDir() }),
+  multiRunStore = createPiMultiRunStore(),
   sessionFoldersStore = createPiSessionFoldersStore(),
   sessionShelfStore = createPiSessionShelfStore({ archiveStore }),
   uiSettingsStore = createPiUiSettingsStore(),
@@ -1412,6 +1427,9 @@ export const registerPiRuntimeRoutes = (app, {
   eventHeartbeatMs = 15_000,
   eventStreamMaxBufferedBytes = DEFAULT_EVENT_STREAM_MAX_BUFFERED_BYTES,
   eventStreamRetryBaseMs,
+  // Server-originated announcements on the event stream
+  // (server-event-bus.js): a settings write tells every open surface now.
+  serverEventBus = createPiServerEventBus(),
   // Called with the id after a session is deleted, for PiChamber state kept
   // per session elsewhere (plugin switches). Must not throw.
   onSessionDeleted = () => {},
@@ -1531,6 +1549,15 @@ export const registerPiRuntimeRoutes = (app, {
       // A removed sandboxed project releases its daemon.
       await sandboxManager?.reconcile().catch((error) => console.warn('[pi-sandbox] reconcile failed', error?.code ?? error));
       res.json(saved);
+      // OpenChamber parity: peers hear about this save through the event
+      // stream now instead of at their next settings poll. The saving
+      // client's own refresh is a harmless no-op; a miss is covered by the
+      // next poll.
+      serverEventBus.publish('settings-changed', {
+        changedKeys: req.body !== null && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? Object.keys(req.body)
+          : [],
+      });
     } catch {
       res.status(400).json({ error: 'Invalid UI settings' });
     }
@@ -1960,6 +1987,286 @@ export const registerPiRuntimeRoutes = (app, {
     }
   });
 
+  // Pi's own compaction settings (`compaction` in the agent settings file).
+  // The daemon owns the file and the shared config lock; this facade only
+  // projects the stored values (null = unset, Pi's default applies) and the
+  // defaults the client needs to label unset fields.
+  app.get('/api/pi/compaction-settings', async (_req, res) => {
+    try {
+      res.json(await mainDaemon().request('settings.compaction.get'));
+    } catch (error) {
+      writeDaemonError(res, error);
+    }
+  });
+
+  app.put('/api/pi/compaction-settings', async (req, res) => {
+    try {
+      res.json(await mainDaemon().request('settings.compaction.set', req.body ?? {}));
+    } catch (error) {
+      writeDaemonError(res, error);
+    }
+  });
+
+  // Curated skills catalog (OpenChamber parity): the sources list, each
+  // source's skill entries, and installs into Pi-discovered skills
+  // directories. Clones are cached under the PiChamber data dir; git or
+  // network failures surface as 502, collisions as 409.
+  app.get('/api/pi/skills/catalog', (_req, res) => {
+    res.json({ sources: skillsCatalog.sources });
+  });
+
+  app.get('/api/pi/skills/catalog/items', async (req, res) => {
+    const source = typeof req.query?.source === 'string' ? req.query.source : '';
+    const refresh = req.query?.refresh === 'true' || req.query?.refresh === '1';
+    try {
+      res.json({ items: await skillsCatalog.listItems(source, { refresh }) });
+    } catch (error) {
+      writeCatalogError(res, error);
+    }
+  });
+
+  app.post('/api/pi/skills/catalog/install', async (req, res) => {
+    const body = req.body ?? {};
+    const source = typeof body.source === 'string' ? body.source : '';
+    const skill = typeof body.skill === 'string' ? body.skill : '';
+    const scope = body.scope === 'global' || body.scope === 'project' ? body.scope : '';
+    const directory = typeof body.directory === 'string' && body.directory.length > 0
+      ? body.directory
+      : undefined;
+    if (!skill || skill.includes('/') || skill.includes('\\') || skill === '.' || skill === '..') {
+      writeCatalogError(res, { code: 'INVALID_SKILL_NAME', status: 400 });
+      return;
+    }
+    try {
+      const installed = await skillsCatalog.install(source, skill, { scope, directory, force: body.force === true });
+      // The runtime's resource loader only scans at creation; reload it so the
+      // new skill shows up without waiting for a recreation edge.
+      await mainDaemon().request('resources.refresh', scope === 'project' && directory ? { directory } : undefined)
+        .catch(() => undefined);
+      res.json({ installed });
+    } catch (error) {
+      writeCatalogError(res, error);
+    }
+  });
+
+  app.post('/api/pi/skills/catalog/uninstall', async (req, res) => {
+    const body = req.body ?? {};
+    const skill = typeof body.skill === 'string' ? body.skill : '';
+    const scope = body.scope === 'global' || body.scope === 'project' ? body.scope : '';
+    const directory = typeof body.directory === 'string' && body.directory.length > 0
+      ? body.directory
+      : undefined;
+    if (!skill || skill.includes('/') || skill.includes('\\') || skill === '.' || skill === '..') {
+      writeCatalogError(res, { code: 'INVALID_SKILL_NAME', status: 400 });
+      return;
+    }
+    try {
+      const uninstalled = await skillsCatalog.uninstall(skill, { scope, directory });
+      // Discovery caches the skill list; reload so it disappears at once.
+      await mainDaemon().request('resources.refresh', scope === 'project' && directory ? { directory } : undefined)
+        .catch(() => undefined);
+      res.json({ uninstalled });
+    } catch (error) {
+      writeCatalogError(res, error);
+    }
+  });
+
+  // Multi-run ("Run on several models"): one prompt sent to several models at
+  // once. Each lane is its own Pi session; the membership sidecar clubs them
+  // into one run for the sidebar row and the overview screen.
+  app.post('/api/pi/multi-runs/launch', async (req, res) => {
+    const body = req.body ?? {};
+    const models = Array.isArray(body.models) ? body.models.slice(0, 8) : [];
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+    const directory = typeof body.directory === 'string' && body.directory.length > 0 ? body.directory : undefined;
+    const title = typeof body.title === 'string' && body.title.trim().length > 0 ? body.title.trim().slice(0, 200) : undefined;
+    if (!directory || prompt.length === 0 || models.length === 0
+      || models.some((model) => !model || typeof model.providerId !== 'string' || typeof model.modelId !== 'string')) {
+      res.status(400).json({ error: { code: 'INVALID_ARGUMENT' } });
+      return;
+    }
+    try {
+      const routeCwd = await routeDirectoryFor(directory);
+      const daemon = daemonFor(routeCwd);
+      const groupId = randomUUID();
+      const members = [];
+      for (const [order, model] of models.entries()) {
+        try {
+          const created = await daemon.request('sessions.create', {
+            directory,
+            cwd: directory,
+            model: { providerId: model.providerId, modelId: model.modelId },
+          });
+          const sessionId = created?.session?.id ?? created?.id ?? created?.sessionId;
+          if (typeof sessionId !== 'string' || sessionId.length === 0) throw new Error('The daemon did not return a session id.');
+          members.push({ sessionId, model, order });
+        } catch (error) {
+          // A failed lane stays out of the run; the rest still launch. The
+          // reason goes to the server log (the extension surfaces stdout).
+          console.error('[multi-run] lane failed:', error);
+        }
+      }
+      if (members.length === 0) {
+        res.status(502).json({ error: { code: 'MULTI_RUN_LAUNCH_FAILED' } });
+        return;
+      }
+      for (const member of members) {
+        try {
+          await daemon.request('sessions.prompt', { sessionId: member.sessionId, text: prompt });
+        } catch {
+          // An undispatched lane stays idle; the overview shows its state.
+        }
+      }
+      await multiRunStore.addRun({
+        id: groupId,
+        title: title ?? `Run on ${members.length} ${members.length === 1 ? 'model' : 'models'}`,
+        directory,
+        members,
+      });
+      const group = (await multiRunStore.list()).find((entry) => entry.id === groupId) ?? null;
+      res.status(201).json({ group });
+    } catch (error) {
+      console.error('[multi-run] launch failed:', error);
+      writeDaemonError(res, error);
+    }
+  });
+
+  app.get('/api/pi/multi-runs', async (_req, res) => {
+    try {
+      res.json({ groups: await multiRunStore.list() });
+    } catch (error) {
+      writeDaemonError(res, error);
+    }
+  });
+
+  app.post('/api/pi/multi-runs/fuse', async (req, res) => {
+    const body = req.body ?? {};
+    const groupId = typeof body.groupId === 'string' ? body.groupId : '';
+    const laneIds = Array.isArray(body.laneSessionIds) ? body.laneSessionIds.filter((id) => typeof id === 'string') : [];
+    const judgeModel = body.judgeModel;
+    if (!groupId || laneIds.length === 0
+      || !judgeModel || typeof judgeModel.providerId !== 'string' || typeof judgeModel.modelId !== 'string') {
+      res.status(400).json({ error: { code: 'INVALID_ARGUMENT' } });
+      return;
+    }
+    try {
+      const membership = await multiRunStore.findMembership(laneIds[0]);
+      if (!membership?.group) {
+        res.status(404).json({ error: { code: 'MULTI_RUN_NOT_FOUND' } });
+        return;
+      }
+      const directory = membership.group.directory;
+      if (!directory) {
+        res.status(409).json({ error: { code: 'MULTI_RUN_NO_DIRECTORY' } });
+        return;
+      }
+      const routeCwd = await routeDirectoryFor(directory);
+      const daemon = daemonFor(routeCwd);
+
+      // The task is the first lane's first user message; each lane contributes
+      // its final assistant reply (answers mode, OpenChamber parity). Both
+      // reads name the run's directory: a project session resolves only when
+      // the daemon is told which directory to look in, and a read without it
+      // comes back empty — which once fed the judge placeholders.
+      // The daemon's wire shape is `{ message: { role, text, ... }, parts }`:
+      // the role lives under `message`, a user turn carries its text there
+      // with empty parts, and assistant text arrives as text parts.
+      const roleOf = (item) => item?.message?.role ?? item?.info?.role ?? item?.role;
+      const textOf = (item) => {
+        const parts = Array.isArray(item?.parts) ? item.parts : (Array.isArray(item?.content) ? item.content : []);
+        const fromParts = parts
+          .filter((part) => part?.type === 'text' && typeof part.text === 'string')
+          .map((part) => part.text)
+          .join('\n')
+          .trim();
+        if (fromParts) return fromParts;
+        const direct = item?.message?.text;
+        return typeof direct === 'string' ? direct.trim() : '';
+      };
+      const readText = async (sessionId) => {
+        const result = await daemon.request('sessions.messages', { sessionId, directory, limit: 100 });
+        const messages = Array.isArray(result?.messages) ? result.messages : [];
+        for (let index = messages.length - 1; index >= 0; index -= 1) {
+          const message = messages[index];
+          if (roleOf(message) !== 'assistant') continue;
+          const text = textOf(message);
+          if (text) return text;
+        }
+        return '';
+      };
+
+      // The task sits at the very start of the lane, so walk the pages back to
+      // the oldest one (bounded; a lane longer than the bound degrades to the
+      // placeholder rather than fusing a wrong task).
+      let taskPrompt = '';
+      let beforeCursor;
+      for (let page = 0; page < 25; page += 1) {
+        const firstMessages = await daemon.request('sessions.messages', {
+          sessionId: laneIds[0],
+          directory,
+          limit: 100,
+          ...(beforeCursor ? { before: beforeCursor } : {}),
+        });
+        const firstList = Array.isArray(firstMessages?.messages) ? firstMessages.messages : [];
+        if (firstMessages?.hasMoreBefore === true
+          && typeof firstMessages.beforeCursor === 'string' && firstMessages.beforeCursor.length > 0) {
+          beforeCursor = firstMessages.beforeCursor;
+          continue;
+        }
+        for (const message of firstList) {
+          if (roleOf(message) !== 'user') continue;
+          const text = textOf(message);
+          if (text) {
+            taskPrompt = text;
+            break;
+          }
+        }
+        break;
+      }
+
+      const group = (await multiRunStore.list()).find((entry) => entry.id === groupId);
+      const lanes = (group?.members ?? []).filter((member) => laneIds.includes(member.sessionId));
+      const sections = [];
+      for (const [index, lane] of lanes.entries()) {
+        const answer = await readText(lane.sessionId);
+        sections.push(`## Lane ${index + 1} (${lane.model.providerId}/${lane.model.modelId})\n${answer || '(no answer yet)'}`);
+      }
+      if (sections.length === 0) {
+        res.status(409).json({ error: { code: 'NO_FUSION_OUTPUTS' } });
+        return;
+      }
+      const fusionPrompt = [
+        'You are reviewing parallel runs of the same task. Below is the task and each lane\'s final answer.',
+        'Fuse them into one best answer: keep the strongest parts of each lane, resolve conflicts explicitly,',
+        'and do not invent work no lane performed.',
+        '',
+        `## Task\n${taskPrompt || '(the task text could not be read)'}`,
+        '',
+        sections.join('\n\n'),
+      ].join('\n');
+
+      const created = await daemon.request('sessions.create', {
+        directory,
+        cwd: directory,
+        model: { providerId: judgeModel.providerId, modelId: judgeModel.modelId },
+      });
+      const fusionSessionId = created?.session?.id ?? created?.id ?? created?.sessionId;
+      if (typeof fusionSessionId !== 'string' || fusionSessionId.length === 0) {
+        res.status(502).json({ error: { code: 'MULTI_RUN_FUSION_FAILED' } });
+        return;
+      }
+      try {
+        await daemon.request('sessions.prompt', { sessionId: fusionSessionId, text: fusionPrompt });
+      } catch {
+        // The fusion session exists idle; the overview can still open it.
+      }
+      await multiRunStore.addFusion(groupId, { sessionId: fusionSessionId, model: judgeModel });
+      res.status(201).json({ fusion: { groupId, sessionId: fusionSessionId } });
+    } catch (error) {
+      writeDaemonError(res, error);
+    }
+  });
+
   app.get('/api/pi/resources', async (req, res) => {
     const directory = typeof req.query?.directory === 'string' && req.query.directory.length > 0
       ? req.query.directory
@@ -2334,6 +2641,11 @@ export const registerPiRuntimeRoutes = (app, {
         heartbeatMs: eventHeartbeatMs,
         maxBufferedBytes: eventStreamMaxBufferedBytes,
         registry: eventStreamRegistry,
+        // Server-originated named events (server-event-bus.js): the UI's
+        // settings bridge turns a peer's save into an immediate refresh.
+        serverEvents: {
+          subscribe: (publish) => serverEventBus.subscribe((name, payload) => publish(name, payload)),
+        },
         respondWithError: (error) => {
           if (!res.headersSent) writeDaemonError(res, error);
           else if (!res.writableEnded && !res.destroyed) res.end();
@@ -2516,6 +2828,13 @@ export const registerPiRuntimeRoutes = (app, {
       await sessionShelfStore.remove(req.params.sessionId);
     } catch (error) {
       console.warn('[pi] could not remove a deleted session from the shelf', error?.code ?? error);
+    }
+    try {
+      // A deleted lane or fusion leaves its run group; drop the membership
+      // so the sidebar and overview do not keep a ghost row.
+      await multiRunStore.removeSessions([req.params.sessionId]);
+    } catch (error) {
+      console.warn('[pi] could not drop a deleted session from its run', error?.code ?? error);
     }
     try {
       await onSessionDeleted(req.params.sessionId);
@@ -2793,7 +3112,10 @@ export const registerPiRuntimeRoutes = (app, {
       || (body.sessionId !== undefined && (typeof body.sessionId !== 'string' || body.sessionId.length > 256))
       // A `choose` answer: the choice id travels as `value`, with an optional note.
       || (body.note !== undefined && (typeof body.note !== 'string' || body.note.length > MAX_EXTENSION_CHOICE_NOTE_CHARS
-        || typeof body.value !== 'string' || body.value.length > MAX_EXTENSION_CHOICE_ID_CHARS))) {
+        || typeof body.value !== 'string' || body.value.length > MAX_EXTENSION_CHOICE_ID_CHARS))
+      // A written answer: `custom` marks the value as text, not a choice id.
+      || (body.custom !== undefined && body.custom !== true)
+      || (body.custom === true && (typeof body.value !== 'string' || body.value.length === 0))) {
       res.status(400).json({ error: { code: 'INVALID_ARGUMENT' } });
       return;
     }
@@ -2826,6 +3148,7 @@ export const registerPiRuntimeRoutes = (app, {
         ...(body.confirmed === true ? { confirmed: true } : {}),
         ...(typeof body.value === 'string' ? { value: body.value } : {}),
         ...(typeof body.note === 'string' ? { note: body.note } : {}),
+        ...(body.custom === true ? { custom: true } : {}),
         ...(values ? { values } : {}),
       };
       // A dialog from a session still finishing its turn in a daemon that

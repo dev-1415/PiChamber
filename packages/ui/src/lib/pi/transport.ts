@@ -17,6 +17,7 @@ import { getRuntimeUrlResolver } from '@/lib/runtime-url';
 import { isCapacitorApp } from '@/lib/platform';
 import { recordMobileDiagnostic } from '@/lib/mobile-error-log';
 import { isPiEvent, PI_PUBLIC_PROTOCOL_VERSION, PI_STREAM_EPOCH_CAPABILITY, type PiSessionEvent } from './protocol';
+import { notifyPiServerEvent } from './serverEvents';
 
 const DEFAULT_HEARTBEAT_TIMEOUT_MS = 30_000;
 const RECONNECT_BACKOFF_BASE_MS = 250;
@@ -460,12 +461,30 @@ const createSseConnection = (
     const heartbeat = () => {
       if (!closed) onActivity();
     };
+    // Server-originated named frames (server-event-bus.js): surface-level
+    // notifications like `settings-changed` bypass the session protocol.
+    const settingsChanged = (event: Event) => {
+      if (closed) return;
+      onActivity();
+      const data = (event as MessageEvent).data;
+      let payload: unknown = {};
+      if (typeof data === 'string' && data.trim()) {
+        try {
+          const parsed: unknown = JSON.parse(data);
+          if (parsed && typeof parsed === 'object') payload = parsed;
+        } catch {
+          debug('pi-transport:bad-capacitor-server-event-frame');
+        }
+      }
+      notifyPiServerEvent('settings-changed', payload);
+    };
     const abort = () => {
       clearSetupTimer();
       classificationController.abort();
       if (closed) return;
       closed = true;
       source.removeEventListener('heartbeat', heartbeat);
+      source.removeEventListener('settings-changed', settingsChanged);
       source.close();
       signal.removeEventListener('abort', abort);
     };
@@ -496,6 +515,7 @@ const createSseConnection = (
       if (closed) return;
       clearSetupTimer();
       source.removeEventListener('heartbeat', heartbeat);
+      source.removeEventListener('settings-changed', settingsChanged);
       source.close();
       signal.removeEventListener('abort', abort);
       closed = true;
@@ -515,6 +535,7 @@ const createSseConnection = (
       });
     };
     source.addEventListener('heartbeat', heartbeat);
+    source.addEventListener('settings-changed', settingsChanged);
     if (signal.aborted) abort();
     else signal.addEventListener('abort', abort, { once: true });
     return abort;
@@ -571,12 +592,27 @@ const createSseConnection = (
       const decoder = new TextDecoder();
       let buffer = '';
       let dataLines: string[] = [];
+      // Named frames (`event: <name>`) carry server-originated
+      // notifications (server-event-bus.js); unnamed frames are session
+      // events. The name resets with every dispatched block.
+      let eventName = '';
 
       const dispatchData = () => {
+        const dispatchedName = eventName;
+        eventName = '';
         if (dataLines.length === 0) return;
         const data = dataLines.join('\n').trim();
         dataLines = [];
         if (!data) return;
+        if (dispatchedName === 'settings-changed') {
+          try {
+            const parsed: unknown = JSON.parse(data);
+            notifyPiServerEvent(dispatchedName, parsed && typeof parsed === 'object' ? parsed : {});
+          } catch {
+            debug('pi-transport:bad-server-event-frame');
+          }
+          return;
+        }
         try {
           const parsed: unknown = JSON.parse(data);
           if (isPiEvent(parsed)) onEvent(parsed);
@@ -601,6 +637,7 @@ const createSseConnection = (
           buffer = buffer.slice(newline + 1);
           if (line.length === 0) dispatchData();
           else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+          else if (line.startsWith('event:')) eventName = line.slice(6).trim();
           newline = buffer.indexOf('\n');
         }
       }

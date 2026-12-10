@@ -15,7 +15,7 @@ export const startSettingsResumeSync = (): (() => void) => {
 
   const refresh = () => {
     if (document.visibilityState === 'hidden') return;
-    void refreshDesktopSettings();
+    void refreshDesktopSettings({ force: true });
   };
 
   document.addEventListener('visibilitychange', refresh);

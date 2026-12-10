@@ -420,7 +420,11 @@ export const createExtensionBridge = ({
           { title: question, ...(typeof opts?.message === 'string' ? { message: opts.message } : {}), ...fields },
           opts,
           (response) => (typeof response?.value === 'string'
-            ? { id: response.value, ...(typeof response.note === 'string' ? { note: response.note } : {}) }
+            ? {
+              id: response.value,
+              ...(typeof response.note === 'string' ? { note: response.note } : {}),
+              ...(response?.custom === true ? { custom: true } : {}),
+            }
             : undefined),
         );
       },
@@ -766,14 +770,24 @@ export const createExtensionBridge = ({
     } else if (payload.confirmed === true) {
       pending.settle({ confirmed: true });
     } else if (pending.payload?.method === 'choose') {
-      // Only an id the dialog offered resolves it; anything else is a bad
-      // request and leaves the question open for a real answer.
+      // Only an id the dialog offered — or a written answer marked `custom` —
+      // resolves it; anything else is a bad request and leaves the question
+      // open for a real answer.
       if (payload.value === undefined && payload.note === undefined) {
         pending.settle({});
       } else {
-        const answer = validateExtensionChoiceAnswer(pending.payload, payload.value, payload.note);
+        const answer = validateExtensionChoiceAnswer(
+          pending.payload,
+          payload.value,
+          payload.note,
+          payload.custom === true,
+        );
         if (!answer) throw protocolError('INVALID_ARGUMENT', 'The extension choice response is invalid.');
-        pending.settle({ value: answer.id, ...(answer.note ? { note: answer.note } : {}) });
+        pending.settle({
+          value: answer.id,
+          ...(answer.note ? { note: answer.note } : {}),
+          ...(answer.custom === true ? { custom: true } : {}),
+        });
       }
     } else if (typeof payload.value === 'string') {
       pending.settle({ value: payload.value });

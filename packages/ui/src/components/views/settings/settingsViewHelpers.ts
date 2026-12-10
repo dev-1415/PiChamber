@@ -45,9 +45,14 @@ export function isPageAvailable(
   return page.isAvailable?.(context) ?? true;
 }
 
-export function buildRuntimeContext(isDesktop: boolean, isMobile: boolean, isCapacitor = false): SettingsRuntimeContext {
+export function buildRuntimeContext(
+  isDesktop: boolean,
+  isMobile: boolean,
+  isCapacitor = false,
+  isVSCode = false,
+): SettingsRuntimeContext {
   const isWeb = !isDesktop && isWebRuntime();
-  return { isWeb, isDesktop, isMobile, isCapacitor };
+  return { isWeb, isDesktop, isMobile, isCapacitor, isVSCode };
 }
 
 export function isObjectRecord(value: unknown): value is Record<string, unknown> {

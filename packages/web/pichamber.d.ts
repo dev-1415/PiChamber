@@ -21,6 +21,8 @@ export interface PiChamberChoice {
   id: string;
   label: string;
   description?: string;
+  /** Mark the option as the recommended one; it leads the list with a tag. */
+  recommended?: boolean;
 }
 
 export interface PiChamberDialogOptions {
@@ -47,6 +49,8 @@ export interface PiChamberFormField {
   placeholder?: string;
   /** For `select`. */
   options?: string[];
+  /** For `select`: also offer an "Other…" free-text answer. */
+  allowOther?: boolean;
   initial?: string;
   /** For `number`. */
   min?: number;
@@ -318,7 +322,7 @@ export interface PiChamber {
   /** Raised only by a breaking change. New functions do not raise it; test for them. */
   readonly apiVersion: 1;
   /** One question with up to 12 choices. Resolves the choice, or `undefined` when dismissed. */
-  choose(ctx: PiChamberContext, title: string, choices: PiChamberChoice[], options?: PiChamberChooseOptions): Promise<{ id: string; note?: string } | undefined>;
+  choose(ctx: PiChamberContext, title: string, choices: PiChamberChoice[], options?: PiChamberChooseOptions): Promise<{ id: string; note?: string; custom?: boolean } | undefined>;
   /** One dialog with up to 12 fields. Resolves the values by field id, or `undefined` when cancelled. */
   form(ctx: PiChamberContext, title: string, fields: PiChamberFormField[], options?: PiChamberDialogOptions): Promise<Record<string, string> | undefined>;
   /** Show an http(s) link to the user. Resolves whether it was shown or opened. */

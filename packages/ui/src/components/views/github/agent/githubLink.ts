@@ -6,7 +6,7 @@ import { useInputStore } from '@/sync/input-store';
  * The "linked chip" the task names is the transcript chip rendered from the
  * existing `application/vnd.github.issue-link` /
  * `application/vnd.github.pull-request-link` parts (see
- * `message/normalizeUserDisplayParts.ts`, `message/UserMessageAttachments.tsx`,
+ * `message/normalizeUserDisplayParts.ts`, `message/UserMessageBody.tsx`,
  * `FileAttachment.tsx`): a synthetic text part of the form
  * `GitHub issue context (JSON)\n{...}` is converted into that attachment on
  * display, while the full quoted server payload travels as a second synthetic

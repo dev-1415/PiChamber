@@ -8,6 +8,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { isVSCodeRuntime } from '@/lib/vscodeBootstrap';
 
 type ComposerAttachmentControlsProps = {
     footerIconButtonClass: string;
@@ -78,6 +79,20 @@ export const ComposerAttachmentControls = React.memo(function ComposerAttachment
                         aria-label={"Add attachment"}
                     >
                         <Icon name="add-circle" className={cn(iconSizeClass, 'text-current')} />
+                    </button>
+                ) : isVSCodeRuntime() ? (
+                    // OpenChamber parity: the VS Code footer gets the bare
+                    // paperclip with a direct file pick — no dropdown. The
+                    // IDE owns link/tracker surfaces natively.
+                    <button
+                        type="button"
+                        className={footerIconButtonClass}
+                        onClick={handlePickLocalFiles}
+                        disabled={isAttachmentDisabled}
+                        title={"Attach files"}
+                        aria-label={"Attach files"}
+                    >
+                        <Icon name="attachment-2" className={cn(iconSizeClass, 'text-current')} />
                     </button>
                 ) : (
                     <DropdownMenu onOpenChange={props.onMenuOpenChange}>

@@ -21,6 +21,7 @@ export const sanitizeExtensionFormFields = (fields) => {
       type: FORM_FIELD_TYPES.has(field.type) ? field.type : 'text',
       ...(field.required === true ? { required: true } : {}),
       ...(typeof field.placeholder === 'string' ? { placeholder: field.placeholder.slice(0, 256) } : {}),
+      ...(field.allowOther === true ? { allowOther: true } : {}),
       ...(Array.isArray(field.options)
         ? {
             options: field.options
@@ -51,7 +52,7 @@ export const validateExtensionFormValues = (fields, values) => {
       if (!Number.isFinite(number)) return false;
       if (typeof field.min === 'number' && number < field.min) return false;
       if (typeof field.max === 'number' && number > field.max) return false;
-    } else if (field.type === 'select' && !field.options?.includes(value)) {
+    } else if (field.type === 'select' && !field.allowOther && !field.options?.includes(value)) {
       return false;
     } else if (field.type === 'checkbox' && value !== 'true' && value !== 'false') {
       return false;
@@ -85,7 +86,12 @@ const sanitizeExtensionChoices = (choices) => {
     if (!id || id.length > MAX_EXTENSION_CHOICE_ID_CHARS || !label || seen.has(id)) continue;
     seen.add(id);
     const description = typeof choice.description === 'string' ? choice.description.trim().slice(0, 512) : '';
-    out.push({ id, label, ...(description ? { description } : {}) });
+    out.push({
+      id,
+      label,
+      ...(description ? { description } : {}),
+      ...(choice.recommended === true ? { recommended: true } : {}),
+    });
   }
   return out;
 };
@@ -105,7 +111,12 @@ export const projectExtensionChooseFields = (payload) => ({
  * `{ id, note? }`, or `null` when the id is not one of its choices or a note
  * came for a dialog that takes none.
  */
-export const validateExtensionChoiceAnswer = (dialog, value, note) => {
+export const validateExtensionChoiceAnswer = (dialog, value, note, custom = false) => {
+  if (custom === true) {
+    // A written answer: the text is the answer itself, not a choice id.
+    if (typeof value !== 'string' || value.length === 0 || value.length > MAX_EXTENSION_CHOICE_NOTE_CHARS) return null;
+    return { id: value, custom: true };
+  }
   if (typeof value !== 'string' || !Array.isArray(dialog?.choices)) return null;
   if (!dialog.choices.some((choice) => choice.id === value)) return null;
   if (note === undefined) return { id: value };

@@ -81,17 +81,6 @@ const getReasoningSummary = (text: string): string => {
     return truncateReasoningPreview(flat);
 };
 
-/** Header preview while thinking streams: only the latest line, not the whole blob. */
-const getLatestReasoningLine = (text: string): string => {
-    const visible = text.trimEnd();
-    if (!visible) {
-        return '';
-    }
-    const newline = visible.lastIndexOf('\n');
-    const line = newline === -1 ? visible : visible.slice(newline + 1);
-    return truncateReasoningPreview(stripMarkdown(line).replace(/\s+/g, ' ').trim());
-};
-
 /** Expanded live thinking keeps a bounded DOM, not the full growing transcript. */
 const liveReasoningWindow = (text: string): string => {
     let lines = 1;
@@ -157,8 +146,11 @@ export const ReasoningTimelineBlock: React.FC<ReasoningTimelineBlockProps> = ({
     const onContentChangeRef = React.useRef(onContentChange);
     onContentChangeRef.current = onContentChange;
 
+    // OpenChamber parity: while thinking streams, the collapsed row shows
+    // only its title — the live text is there to open, not to scroll across
+    // the row. History mounts summarize the settled text instead.
     const summary = React.useMemo(
-        () => (isStreaming ? getLatestReasoningLine(text) : getReasoningSummary(text)),
+        () => (isStreaming ? '' : getReasoningSummary(text)),
         [isStreaming, text],
     );
     const toggleAriaLabel = isExpanded

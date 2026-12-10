@@ -554,6 +554,12 @@ export const sanitizeWebSettings = (payload: unknown): DesktopSettings | null =>
     result.fontSize = candidate.fontSize;
   }
   if (
+    typeof candidate.chatFontSize === 'number' &&
+    Number.isFinite(candidate.chatFontSize)
+  ) {
+    result.chatFontSize = candidate.chatFontSize;
+  }
+  if (
     typeof candidate.terminalFontSize === 'number' &&
     Number.isFinite(candidate.terminalFontSize)
   ) {

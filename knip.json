@@ -5,7 +5,8 @@
     "packages/mobile/ios/App/App/public/**"
   ],
   "ignoreIssues": {
-    "packages/ui/src/components/session/sidebar/utils.ts": ["duplicates"]
+    "packages/ui/src/components/session/sidebar/utils.ts": ["duplicates"],
+    "packages/vscode/src/extension.ts": ["exports"]
   },
   "workspaces": {
     ".": {
@@ -64,6 +65,17 @@
       "project": [
         "*.{js,cjs,mjs,ts}",
         "scripts/**/*.{js,cjs,mjs,ts}"
+      ]
+    },
+    "packages/vscode": {
+      "entry": [
+        "src/extension.ts",
+        "webview/main.tsx",
+        "src/**/*.test.ts"
+      ],
+      "project": [
+        "src/**/*.ts",
+        "webview/**/*.tsx"
       ]
     }
   }

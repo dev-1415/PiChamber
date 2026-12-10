@@ -625,7 +625,7 @@ describe('chat fixed defaults: reasoning stays visible, collapsible, and starts 
     expect(markup).toBe('');
   });
 
-  test('live thinking starts collapsed with a streaming header preview', () => {
+  test('live thinking starts collapsed with a quiet title', () => {
     const markup = renderToStaticMarkup(
       <ReasoningPart
         part={{
@@ -643,8 +643,9 @@ describe('chat fixed defaults: reasoning stays visible, collapsible, and starts 
     expect(markup).toContain('aria-label="Expand reasoning trace"');
     expect(markup).not.toContain('data-message-text-export-source');
     expect(markup).not.toContain('max-h-80');
-    expect(markup).toContain('This second line');
-    expect(markup).toContain('…');
+    // The collapsed row stays quiet while the text streams; the live text is
+    // there to open, not to scroll across the header.
+    expect(markup).not.toContain('This second line');
   });
 
   test('settled thinking stays collapsed instead of opening away', () => {

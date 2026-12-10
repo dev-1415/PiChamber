@@ -2,6 +2,7 @@ import React from 'react';
 import { PiChamberVisualSettings } from './PiChamberVisualSettings';
 import { AboutSettings } from './AboutSettings';
 import { BrowserSettings } from './BrowserSettings';
+import { CompactionSettings } from './CompactionSettings';
 import { SessionRetentionSettings } from './SessionRetentionSettings';
 import { DefaultsSettings } from './DefaultsSettings';
 import { GitSettings } from './GitSettings';
@@ -13,6 +14,7 @@ import { CommandTriggersSettings } from './CommandTriggersSettings';
 import { SettingsPageLayout } from '@/components/sections/shared/SettingsPageLayout';
 import { useDeviceInfo } from '@/lib/device';
 import { isDesktopShell, isWebRuntime } from '@/lib/desktop';
+import { isVSCodeRuntime } from '@/lib/vscodeBootstrap';
 import type { PiChamberSection } from './types';
 
 interface PiChamberPageProps {
@@ -127,7 +129,10 @@ const GeneralSectionContent: React.FC = () => {
                 'terminalLoginShell',
                 'perfHud',
             ]} />
-            <BrowserSettings />
+            {/* The PiChamber browser has no rail entry in the VS Code webview,
+                so its link-target choice cannot take effect there; chat links
+                keep opening in the system browser. */}
+            {!isVSCodeRuntime() && <BrowserSettings />}
         </>
     );
 };
@@ -164,12 +169,13 @@ const ChatSectionContent: React.FC = () => {
     );
 };
 
-// Sessions section: default/small/walkthrough models, thinking, session retention
+// Sessions section: default/small/walkthrough models, thinking, session retention, Pi compaction
 const SessionsSectionContent: React.FC = () => {
     return (
         <>
             <DefaultsSettings />
             <SessionRetentionSettings />
+            <CompactionSettings />
         </>
     );
 };

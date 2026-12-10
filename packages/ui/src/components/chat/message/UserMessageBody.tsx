@@ -1,7 +1,7 @@
 import React from 'react';
-import type { Part } from '@/lib/chat/types';
+import type { FilePart, Part } from '@/lib/chat/types';
 import UserTextPart from './parts/UserTextPart';
-import { UserMessageAttachments, type MessageFilePart } from './UserMessageAttachments';
+import { MessageFilesDisplay } from '../FileAttachment';
 import type { ToolPopupContent, AgentMentionInfo } from './types';
 import { cn } from '@/lib/utils';
 import { extractTextContent, isUserBubbleContentPart } from './partUtils';
@@ -61,12 +61,8 @@ export const UserMessageBody = React.memo(function UserMessageBody({
 
   const attachedFiles = React.useMemo(() => {
     return parts.filter(
-      (part): part is MessageFilePart =>
-        part.type === 'file' && Boolean(
-          (part as MessageFilePart).filename
-          || (part as MessageFilePart).mime
-          || (part as MessageFilePart).url,
-        ),
+      (part): part is FilePart =>
+        part.type === 'file' && Boolean(part.filename || part.mime || part.url),
     );
   }, [parts]);
 
@@ -140,9 +136,8 @@ export const UserMessageBody = React.memo(function UserMessageBody({
   }, [messageCreatedAt, timeFormatPreference]);
 
   const useInFlowUserActions = isMobile || alwaysShowActions;
-  // Footer row below the bubble, mirroring the assistant turn footer:
-  // attachments stay always visible while the timestamp and action buttons
-  // keep their existing hover-reveal behavior.
+  // Footer row below the bubble, mirroring the assistant turn footer: the
+  // timestamp and action buttons keep their existing hover-reveal behavior.
   const actionsBlock = showUserActions ? (
     <div
       className={cn(
@@ -242,9 +237,6 @@ export const UserMessageBody = React.memo(function UserMessageBody({
           />
         ) : null}
         </div>
-        {attachedFiles.length > 0 ? (
-          <UserMessageAttachments files={attachedFiles} onShowPopup={onShowPopup} />
-        ) : null}
       </div>
     </div>
   ) : null;
@@ -263,6 +255,9 @@ export const UserMessageBody = React.memo(function UserMessageBody({
           : undefined
       }
     >
+      {attachedFiles.length > 0 ? (
+        <MessageFilesDisplay files={attachedFiles} onShowPopup={onShowPopup} compact />
+      ) : null}
       <div
         className={cn(
           'leading-relaxed text-foreground text-base overflow-x-hidden',
