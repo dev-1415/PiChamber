@@ -17,6 +17,7 @@ import { useCatalogUiSessions } from '@/sync/sync-context';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useUIStore } from '@/stores/useUIStore';
+import { useVSCodeSessionsViewStore } from '@/components/layout/vscodeSessionsViewStore';
 import { getDeferredSafeStorage } from '@/stores/utils/safeStorage';
 import { useGitStore, useGitAllBranches, useGitRepoStatusMap } from '@/stores/useGitStore';
 import { buildAvailableWorktreesByProject, useWorktreeStore } from '@/stores/useWorktreeStore';
@@ -51,6 +52,8 @@ import { useAuthoritativeSessionCleanup } from './sidebar/hooks/useAuthoritative
 import { createSessionOwnershipIndex } from './sidebar/sessionOwnership';
 import { SessionGroupSection } from './sidebar/SessionGroupSection';
 import { SidebarHeader } from './sidebar/SidebarHeader';
+import { MultiRunLaunchDialog } from '@/components/multirun/MultiRunLaunchDialog';
+import { useMultiRunStore } from '@/stores/multiRunLaunchStore';
 import { SidebarNav } from './sidebar/SidebarNav';
 import { SidebarSpacesBar } from './sidebar/SidebarSpacesBar';
 import { SidebarFooter } from './sidebar/SidebarFooter';
@@ -81,7 +84,6 @@ import {
   selectExpandedParentKeysForContext,
   toggleExpandedParentKey,
 } from './sidebar/utils';
-import { SidebarSessionLikeButton } from './sidebar/sidebarRowChrome';
 import {
   createSessionLifecycleComparator,
   EMPTY_SESSION_ORDER_RANKS,
@@ -127,6 +129,12 @@ interface SessionSidebarProps {
   allowReselect?: boolean;
   hideDirectoryControls?: boolean;
   showOnlyMainWorkspace?: boolean;
+  /** Full-surface sessions views (the VS Code back-arrow pane) render the
+   *  folder tree with search open, like OpenChamber's sessions page, whatever
+   *  the client's persisted view mode says. */
+  viewModeOverride?: SidebarViewMode;
+  /** Start with the session search field open (OpenChamber's sessions page). */
+  initialSearchOpen?: boolean;
 }
 
 const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
@@ -137,12 +145,14 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
   allowReselect = false,
   hideDirectoryControls = false,
   showOnlyMainWorkspace = false,
+  viewModeOverride,
+  initialSearchOpen = false,
 }) => {
   streamPerfMark('react.session_sidebar_render');
   streamPerfCount('ui.session_sidebar.render');
   streamPerfCount(`ui.session_sidebar.render.${mobileVariant ? 'mobile' : 'desktop'}`);
   streamPerfCount(`ui.session_sidebar.render.${isVisible ? 'visible' : 'hidden'}`);
-  const [isSessionSearchOpen, setIsSessionSearchOpen] = React.useState(false);
+  const [isSessionSearchOpen, setIsSessionSearchOpen] = React.useState(initialSearchOpen);
   const [sessionSearchQuery, setSessionSearchQuery] = React.useState('');
   const sessionSearchContainerRef = React.useRef<HTMLDivElement | null>(null);
   const sessionSearchInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -264,10 +274,10 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
   const showDeletionDialog = useUIStore((state) => state.showDeletionDialog);
   const setShowDeletionDialog = useUIStore((state) => state.setShowDeletionDialog);
   const storedSidebarViewMode = useUIStore((state) => state.sidebarViewMode);
-  const sidebarViewMode: SidebarViewMode =
-    hideDirectoryControls || showOnlyMainWorkspace || !isSidebarViewMode(storedSidebarViewMode)
+  const sidebarViewMode: SidebarViewMode = viewModeOverride
+    ?? (hideDirectoryControls || showOnlyMainWorkspace || !isSidebarViewMode(storedSidebarViewMode)
       ? 'workspace'
-      : storedSidebarViewMode;
+      : storedSidebarViewMode);
   const weekStartPreference = useUIStore((state) => state.weekStartPreference);
   const timelineWeekStart = React.useMemo(() => resolveTimelineWeekStart(weekStartPreference), [weekStartPreference]);
   const timelineBoundaries = useTimelineBoundaries(isVisible && sidebarViewMode === 'timeline', timelineWeekStart);
@@ -352,6 +362,11 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
     }
   }, [availableWorktreesByProject, projects, selectedSpaceId, selectedWorktreePath]);
   const openNewSessionDraft = useSessionUIStore((state) => state.openNewSessionDraft);
+  // Multi-run groups feed the sidebar's clubbed run rows.
+  React.useEffect(() => {
+    void useMultiRunStore.getState().load();
+  }, []);
+  const [multiRunLaunchOpen, setMultiRunLaunchOpen] = React.useState(false);
   // The sidebar tree's +-buttons (project / group / folder) open a draft but,
   // unlike selecting an existing session, don't navigate. VS Code's compact view
   // is driven by the pichamber:navigate event, so switch to chat explicitly
@@ -360,6 +375,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
     // Starting a draft always leaves any full-page surface, even when a
     // draft was already open (no store transition fires in that case).
     useUIStore.getState().closeMainSurfaces();
+    useVSCodeSessionsViewStore.getState().setOpen(false);
     openNewSessionDraft(options);
     onNavigateAway?.();
   }, [onNavigateAway, openNewSessionDraft]);
@@ -490,16 +506,9 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
     return map;
   }, [orderedSessions, pinnedSessionIds, sessionOrderRanks]);
 
-  const emptyState = React.useMemo(() => (
-    <SidebarSessionLikeButton
-      icon="chat-new"
-      mobileVariant={mobileVariant}
-      onClick={() => openNewSessionDraftFromTree()}
-    >
-      {"New session"}
-    </SidebarSessionLikeButton>
-  ), [mobileVariant, openNewSessionDraftFromTree]);
-
+  // No list-area "New session" empty state: every layout already carries a
+  // primary one (the SidebarNav row on desktop/tablet, the footer button on
+  // phones), and a second copy in the empty list read as a duplicated button.
   const editingProject = React.useMemo(
     () => projects.find((project) => project.id === editingProjectDialogId) ?? null,
     [projects, editingProjectDialogId],
@@ -1285,6 +1294,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
 
   const handleOpenNewSessionDraftFromHeader = React.useCallback(() => {
     useUIStore.getState().closeMainSurfaces();
+    useVSCodeSessionsViewStore.getState().setOpen(false);
     setActiveMainTab('chat');
     if (mobileVariant) {
       setSessionSwitcherOpen(false);
@@ -1416,6 +1426,8 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
           setArchivePageOpen(true);
         }}
         onOpenSettings={mobileVariant ? handleOpenSettings : undefined}
+        onNewSessionHeader={mobileVariant ? undefined : handleOpenNewSessionDraftFromHeader}
+        onOpenMultiRun={mobileVariant ? undefined : () => setMultiRunLaunchOpen(true)}
         onOpenInstances={mobileVariant ? mobileAppActions?.openInstances : undefined}
         instanceLabel={mobileVariant ? mobileAppActions?.instanceLabel : undefined}
         onOpenUpdate={mobileVariant ? mobileAppActions?.openUpdate : undefined}
@@ -1435,6 +1447,10 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
         mobileVariant={mobileVariant}
         folderFilter={headerFolderFilter}
       />
+
+      {!mobileVariant ? (
+        <MultiRunLaunchDialog open={multiRunLaunchOpen} onOpenChange={setMultiRunLaunchOpen} />
+      ) : null}
 
       {piConnection === 'error' || piConnection === 'unavailable' ? (
         <div
@@ -1491,7 +1507,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
         activeProjectId={activeProjectId}
         showOnlyMainWorkspace={showOnlyMainWorkspace}
         hasSessionSearchQuery={hasSessionSearchQuery}
-        emptyState={emptyState}
+        emptyState={null}
         searchEmptyState={searchEmptyState}
         pinnedSessionIds={pinnedSessionIds}
         archivedShelfItems={sidebarViewMode === 'workspace' ? archivedShelfItems : folderFiltered.archived}

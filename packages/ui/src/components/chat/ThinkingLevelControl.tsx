@@ -2,6 +2,12 @@ import React from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { Icon } from '@/components/icon/Icon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { dropdownMenuPopupClass } from '@/components/ui/dropdown-menu.styles';
 import {
   nearestDiscreteIndex,
@@ -9,6 +15,7 @@ import {
 } from '@/lib/pi/thinking';
 import type { PiThinkingLevel } from '@/lib/pi/types';
 import { cn } from '@/lib/utils';
+import { isVSCodeRuntime } from '@/lib/vscodeBootstrap';
 
 const thinkingOptions = (
   levels: readonly PiThinkingLevel[],
@@ -314,6 +321,9 @@ export function ThinkingLevelControl({
   const displayLabel = thinkingLevelLabel(value);
   const isDefault = !value;
   const colorClass = isDefault ? 'text-muted-foreground' : 'text-foreground';
+  // OpenChamber parity: the VS Code footer reads "model name / effort" — a
+  // slash separator before a lowercase effort label next to the model picker.
+  const isVSCodeFooter = isVSCodeRuntime();
   const labelOptions = thinkingOptions(levels, true);
   const variantTruncateAt = isMobile ? 10 : undefined;
 
@@ -333,6 +343,9 @@ export function ThinkingLevelControl({
       aria-label={`Thinking: ${displayLabel}`}
     >
       <Icon name="brain-ai-3" className={cn(iconSize, 'flex-shrink-0', colorClass)} />
+      {isVSCodeFooter ? (
+        <span aria-hidden="true" className={cn('select-none', textSize, colorClass)}>/</span>
+      ) : null}
       {/* The label keeps the longest option's width only while the slider is
           open, so the popover stays put while dragging; closed, it hugs the
           label so controls after it (plugin toggles) keep an even gap. */}
@@ -348,6 +361,7 @@ export function ThinkingLevelControl({
           keepLabel ? 'min-w-max whitespace-nowrap' : null,
           compact && isMobile && !keepLabel && 'max-w-[60px]',
           !compact && isDesktop && 'max-w-[180px]',
+          isVSCodeFooter && 'lowercase',
           colorClass,
         )}
       />
@@ -355,6 +369,41 @@ export function ThinkingLevelControl({
   );
 
   if (compact) return trigger;
+
+  if (isVSCodeRuntime()) {
+    // OpenChamber parity: a plain dropdown list ("THINKING" header, default
+    // + supported levels newest-first, check on the current value) instead
+    // of the discrete slider popover. The menu keeps native keyboard
+    // navigation, so the footer hint is truthful.
+    const menuOptions: Array<PiThinkingLevel | undefined> = [undefined, ...[...levels].reverse()];
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+        <DropdownMenuContent align="end" side="top" className="min-w-40">
+          <div className="px-2 pb-1 pt-1.5 typography-ui-label text-muted-foreground">
+            {"THINKING"}
+          </div>
+          {menuOptions.map((option) => (
+            <DropdownMenuItem
+              key={optionKey(option)}
+              className="lowercase"
+              onSelect={() => onChange(option)}
+            >
+              <span>
+                {option === undefined
+                  ? 'default'
+                  : thinkingLevelLabel(option).toLowerCase()}
+              </span>
+              {value === option ? <Icon name="check" className="ml-auto size-3.5 shrink-0" /> : null}
+            </DropdownMenuItem>
+          ))}
+          <div className="mt-1 border-t border-border px-2 pb-1 pt-1.5 typography-meta text-muted-foreground">
+            {"↑↓ navigate"}
+          </div>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>

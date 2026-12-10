@@ -8,6 +8,8 @@ import { useGlobalSessionStatus, useSessionPendingInput } from '@/sync/sync-cont
 import { formatNeedsInputLabel, resolveSessionAttention } from './sidebar/sessionAttention';
 import { SessionNeedsInputIndicator } from './sidebar/SessionNeedsInputIndicator';
 import { useSwitcherItems, type SwitcherItem } from '@/components/session/sidebar/hooks/useSwitcherItems';
+import { useMultiRunStore } from '@/stores/multiRunLaunchStore';
+import type { PiMultiRunGroup } from '@/lib/pi/protocol';
 import { useUIStore } from '@/stores/useUIStore';
 import { resolveGlobalSessionDirectory } from '@/lib/chat/sessionDirectory';
 import { formatSessionCompactDateLabel } from './sidebar/utils';
@@ -32,6 +34,8 @@ export default function SwitcherContent({ onSelect, variant, scopeProjectId }: S
   const items = useSwitcherItems(true, { scopeProjectId });
   const openNewSessionDraft = useSessionUIStore((state) => state.openNewSessionDraft);
   const setActiveMainTab = useUIStore((state) => state.setActiveMainTab);
+  const groups = useMultiRunStore((state) => state.groups);
+  const openOverview = useMultiRunStore((state) => state.openOverview);
 
   const handleNewSession = React.useCallback(() => {
     setActiveMainTab('chat');
@@ -52,6 +56,34 @@ export default function SwitcherContent({ onSelect, variant, scopeProjectId }: S
     });
   }, []);
 
+  const [expandedRuns, setExpandedRuns] = React.useState<Set<string>>(new Set());
+  // Clubbed runs (sidebar parity): a run's member sessions leave the flat
+  // list and nest under the run's main item; the main item opens the run
+  // overview, where the fusion flow and fused results live.
+  const { runGroups, flatItems } = React.useMemo(() => {
+    const membershipBySession = new Map<string, PiMultiRunGroup>();
+    for (const group of groups) {
+      if (group.members.length < 2) continue;
+      for (const member of group.members) membershipBySession.set(member.sessionId, group);
+    }
+    const laneNodesByGroup = new Map<string, SessionNode[]>();
+    const flat: SwitcherItem[] = [];
+    for (const item of items) {
+      const group = membershipBySession.get(item.node.session.id);
+      if (group) {
+        const bucket = laneNodesByGroup.get(group.id) ?? [];
+        bucket.push(item.node);
+        laneNodesByGroup.set(group.id, bucket);
+        continue;
+      }
+      flat.push(item);
+    }
+    const visible = groups
+      .filter((group) => group.members.length >= 2 && (laneNodesByGroup.get(group.id)?.length ?? 0) > 0)
+      .map((group) => ({ group, laneNodes: laneNodesByGroup.get(group.id) ?? [] }));
+    return { runGroups: visible, flatItems: flat };
+  }, [groups, items]);
+
   return (
     <div className="max-h-[60vh] overflow-y-auto">
       <div className="space-y-0.5">
@@ -67,10 +99,46 @@ export default function SwitcherContent({ onSelect, variant, scopeProjectId }: S
             New session
           </span>
         </BaseMenu.Item>
-        {items.length === 0 ? (
+        {runGroups.map(({ group, laneNodes }) => {
+          const expanded = expandedRuns.has(group.id);
+          return (
+            <React.Fragment key={group.id}>
+              <SwitcherRunRow
+                group={group}
+                laneCount={laneNodes.length}
+                expanded={expanded}
+                onToggleExpanded={() => setExpandedRuns((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(group.id)) next.delete(group.id);
+                  else next.add(group.id);
+                  return next;
+                })}
+                onOpen={() => {
+                  setActiveMainTab('chat');
+                  openOverview(group.id);
+                  onSelect();
+                }}
+              />
+              {expanded
+                ? laneNodes.map((node) => (
+                    <SwitcherNode
+                      key={node.session.id}
+                      item={{ node, projectId: null, groupDirectory: null, secondaryMeta: null }}
+                      depth={1}
+                      variant={variant}
+                      expandedParents={expandedParents}
+                      toggleParent={toggleParent}
+                      closeDropdown={onSelect}
+                    />
+                  ))
+                : null}
+            </React.Fragment>
+          );
+        })}
+        {runGroups.length === 0 && flatItems.length === 0 ? (
           <div className="px-3 py-4 text-center typography-meta text-muted-foreground">No recent sessions</div>
         ) : (
-          items.map((item) => (
+          flatItems.map((item) => (
             <SwitcherNode
               key={item.node.session.id}
               item={item}
@@ -87,8 +155,64 @@ export default function SwitcherContent({ onSelect, variant, scopeProjectId }: S
   );
 }
 
+type SwitcherRunRowProps = {
+  group: PiMultiRunGroup;
+  laneCount: number;
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  onOpen: () => void;
+};
+
+/** The run's main item in the switcher: chevron expands the lane list,
+ *  the row body opens the run overview (fusion lives there). */
+function SwitcherRunRow({ group, laneCount, expanded, onToggleExpanded, onOpen }: SwitcherRunRowProps): React.ReactElement {
+  return (
+    <BaseMenu.Item
+      onClick={(event) => {
+        if ((event.target as HTMLElement | null)?.closest('[data-switcher-expand]')) {
+          event.preventDefault();
+          return;
+        }
+        onOpen();
+      }}
+      data-slot="session-switcher-run-item"
+      className={cn(
+        'group relative flex w-full cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 outline-hidden select-none',
+        'data-[highlighted]:bg-interactive-hover hover:bg-interactive-hover',
+      )}
+      style={{ paddingLeft: 8 }}
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            role="button"
+            tabIndex={-1}
+            data-switcher-expand
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onToggleExpanded();
+            }}
+            className="inline-flex h-3 w-3 flex-shrink-0 items-center justify-center rounded text-subtle-foreground hover:text-foreground"
+            aria-label={expanded ? `Collapse the lanes of ${group.title}` : `Expand the lanes of ${group.title}`}
+          >
+            {expanded ? <Icon name="arrow-down-s" className="h-3 w-3" /> : <Icon name="arrow-right-s" className="h-3 w-3" />}
+          </span>
+          <Icon name="git-branch" className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+          <span className="truncate typography-ui-label font-normal leading-tight text-foreground">{group.title}</span>
+        </div>
+        <div className="flex min-w-0 items-center gap-1.5 truncate text-subtle-foreground leading-tight typography-micro">
+          <span className="flex-shrink-0">
+            {laneCount} {laneCount === 1 ? 'lane' : 'lanes'}
+          </span>
+        </div>
+      </div>
+    </BaseMenu.Item>
+  );
+}
+
 type SwitcherNodeProps = {
-  item: { node: SessionNode; projectId: string | null; groupDirectory: string | null; secondaryMeta: SecondaryMeta };
+  item: { node: SessionNode; projectId: string | null; groupDirectory: string | null; secondaryMeta: SecondaryMeta | null };
   depth: number;
   variant: SwitcherVariant;
   expandedParents: Set<string>;
@@ -135,7 +259,7 @@ type SwitcherRowProps = {
   session: Session;
   depth: number;
   variant: SwitcherVariant;
-  secondaryMeta: SecondaryMeta;
+  secondaryMeta: SecondaryMeta | null;
   hasChildren: boolean;
   isExpanded: boolean;
   onToggleExpand?: () => void;

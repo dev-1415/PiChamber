@@ -726,6 +726,36 @@ describe('Pi runtime route', () => {
     await expect((await fetch(`${base}/defaults`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ defaultThinking: 'low' }) })).json()).resolves.toEqual({ pichamber: { version: 1, defaultThinking: 'low' } });
   });
 
+  it('projects Pi compaction settings through the daemon', async () => {
+    const calls = [];
+    const defaults = { enabled: true, reserveTokens: 16384, keepRecentTokens: 20000 };
+    const runtime = {
+      request: async (command, payload) => {
+        calls.push({ command, payload });
+        if (command === 'settings.compaction.get') {
+          return { compaction: { enabled: null, reserveTokens: 32768, keepRecentTokens: null }, defaults };
+        }
+        expect(command).toBe('settings.compaction.set');
+        expect(payload).toEqual({ reserveTokens: 32768 });
+        return { compaction: { enabled: null, reserveTokens: 32768, keepRecentTokens: null }, defaults, deferred: true };
+      },
+    };
+    const app = express();
+    app.use(express.json());
+    registerPiRuntimeRoutes(app, { getPiSessionDaemonRuntime: () => runtime });
+    server = await listen(app);
+    const base = `http://127.0.0.1:${server.address().port}/api/pi/compaction-settings`;
+    await expect((await fetch(base)).json()).resolves.toEqual({
+      compaction: { enabled: null, reserveTokens: 32768, keepRecentTokens: null },
+      defaults,
+    });
+    await expect((await fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reserveTokens: 32768 }) })).json()).resolves.toMatchObject({
+      compaction: { reserveTokens: 32768 },
+      deferred: true,
+    });
+    expect(calls.map((call) => call.command)).toEqual(['settings.compaction.get', 'settings.compaction.set']);
+  });
+
   it('projects native resources without exposing daemon filesystem paths', async () => {
     const calls = [];
     const runtime = {
@@ -2208,6 +2238,53 @@ describe('Pi runtime route', () => {
     expect(text).toContain('event: heartbeat\ndata: {}\n\n');
   });
 
+  it('announces a settings save on the event stream as a named frame', async () => {
+    const runtime = {
+      subscribe: async () => () => {},
+    };
+    const uiSettingsStore = {
+      read: async () => ({}),
+      write: async (body) => ({ ...body }),
+    };
+    const app = express();
+    app.use(express.json());
+    registerPiRuntimeRoutes(app, {
+      getPiSessionDaemonRuntime: () => runtime,
+      uiSettingsStore,
+    });
+    server = await listen(app);
+    const base = `http://127.0.0.1:${server.address().port}`;
+
+    const response = await fetch(`${base}/api/pi/events`);
+    const reader = response.body.getReader();
+    let text = '';
+    // The first heartbeat proves the connection (and its bus listener) is up.
+    while (!text.includes('event: heartbeat')) {
+      const next = await reader.read();
+      if (next.done) break;
+      text += new TextDecoder().decode(next.value);
+    }
+
+    const put = await fetch(`${base}/api/pi/ui-settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chatFontSize: 120 }),
+    });
+    expect(put.status).toBe(200);
+
+    // The frame is one write, but a chunk boundary can land between its
+    // lines: wait for the whole frame, not just its first line.
+    const frame = 'event: settings-changed\ndata: {"changedKeys":["chatFontSize"]}\n\n';
+    while (!text.includes(frame)) {
+      const next = await reader.read();
+      if (next.done) break;
+      text += new TextDecoder().decode(next.value);
+    }
+    await reader.cancel();
+
+    expect(text).toContain(frame);
+  });
+
   it('carries the streamEpoch subscribe marker end-to-end and rejects malformed values', async () => {
     const seen = [];
     const runtime = {
@@ -2918,6 +2995,188 @@ describe('Pi extension config routes', () => {
       const response = await fetch(`${api}/packages/${PKG}`, { method: 'DELETE' });
       expect(response.status).toBe(400);
       await expect(response.json()).resolves.toEqual({ error: { code } });
+    }
+  });
+});
+
+describe('Pi multi-run fusion route', () => {
+  const group = {
+    id: 'run-1',
+    title: 'Run',
+    directory: '/workspace',
+    createdAt: 1,
+    members: [
+      { sessionId: 'lane-1', model: { providerId: 'p', modelId: 'm1' }, role: 'run', order: 0 },
+      { sessionId: 'lane-2', model: { providerId: 'p', modelId: 'm2' }, role: 'run', order: 1 },
+    ],
+  };
+  const multiRunStore = {
+    findMembership: async (sessionId) => (group.members.some((member) => member.sessionId === sessionId) ? { group, member: null } : null),
+    list: async () => [group],
+    addFusion: async () => group,
+  };
+  // The daemon's wire shape: role and user text live under `message`,
+  // assistant text also arrives as text parts.
+  const message = (role, text) => (role === 'user'
+    ? { message: { id: `u-${text}`, role, text }, parts: [] }
+    : { message: { id: `a-${text}`, role, text }, parts: [{ type: 'text', text }] });
+
+  const start = async (request) => {
+    const calls = [];
+    const prompts = [];
+    const runtime = {
+      request: async (command, payload) => {
+        calls.push({ command, payload });
+        const result = await request(command, payload);
+        if (command === 'sessions.prompt' && typeof payload?.text === 'string') prompts.push(payload.text);
+        return result;
+      },
+    };
+    const app = express();
+    app.use(express.json());
+    registerPiRuntimeRoutes(app, {
+      getPiSessionDaemonRuntime: () => runtime,
+      multiRunStore,
+      archiveStore: { read: async () => ({}) },
+    });
+    const server = await listen(app);
+    return { calls, prompts, server, base: `http://127.0.0.1:${server.address().port}` };
+  };
+
+  it('reads lanes from the run directory and fuses real text, not placeholders', async () => {
+    const ctx = await start(async (command, payload) => {
+      if (command === 'sessions.messages') {
+        // Without the run's directory the daemon cannot resolve a project
+        // session; that read must never happen again.
+        if (payload.directory !== '/workspace') return { messages: [] };
+        return {
+          messages: [message('user', 'the task'), message('assistant', 'the answer')],
+          hasMoreBefore: false,
+        };
+      }
+      if (command === 'sessions.create') return { session: { id: 'fusion-1' } };
+      if (command === 'sessions.prompt') return { accepted: true };
+      return {};
+    });
+    try {
+      const response = await fetch(`${ctx.base}/api/pi/multi-runs/fuse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          groupId: 'run-1',
+          laneSessionIds: ['lane-1', 'lane-2'],
+          judgeModel: { providerId: 'p', modelId: 'judge' },
+        }),
+      });
+      expect(response.status).toBe(201);
+      await expect(response.json()).resolves.toEqual({ fusion: { groupId: 'run-1', sessionId: 'fusion-1' } });
+      const reads = ctx.calls.filter((call) => call.command === 'sessions.messages');
+      expect(reads.length).toBeGreaterThan(0);
+      for (const read of reads) expect(read.payload.directory).toBe('/workspace');
+      expect(ctx.prompts.length).toBe(1);
+      expect(ctx.prompts[0]).toContain('## Task\nthe task');
+      expect(ctx.prompts[0]).toContain('## Lane 1 (p/m1)\nthe answer');
+      expect(ctx.prompts[0]).toContain('## Lane 2 (p/m2)\nthe answer');
+      expect(ctx.prompts[0]).not.toContain('(no answer yet)');
+      expect(ctx.prompts[0]).not.toContain('(the task text could not be read)');
+    } finally {
+      await close(ctx.server);
+    }
+  });
+
+  it('walks pages back to the oldest one for the task text', async () => {
+    const ctx = await start(async (command, payload) => {
+      if (command === 'sessions.messages') {
+        if (payload.directory !== '/workspace') return { messages: [] };
+        if (payload.before === undefined) {
+          return { messages: [message('assistant', 'tail answer')], hasMoreBefore: true, beforeCursor: 'c-1' };
+        }
+        return { messages: [message('user', 'the task'), message('assistant', 'mid')], hasMoreBefore: false };
+      }
+      if (command === 'sessions.create') return { session: { id: 'fusion-1' } };
+      if (command === 'sessions.prompt') return { accepted: true };
+      return {};
+    });
+    try {
+      const response = await fetch(`${ctx.base}/api/pi/multi-runs/fuse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          groupId: 'run-1',
+          laneSessionIds: ['lane-1'],
+          judgeModel: { providerId: 'p', modelId: 'judge' },
+        }),
+      });
+      expect(response.status).toBe(201);
+      const reads = ctx.calls.filter((call) => call.command === 'sessions.messages');
+      expect(reads.some((read) => read.payload.before === 'c-1')).toBe(true);
+      expect(ctx.prompts[0]).toContain('## Task\nthe task');
+      expect(ctx.prompts[0]).toContain('tail answer');
+      expect(ctx.prompts[0]).not.toContain('(the task text could not be read)');
+    } finally {
+      await close(ctx.server);
+    }
+  });
+});
+
+describe('Pi session delete sidecar cleanup', () => {
+  it('drops a deleted lane or fusion from its run group', async () => {
+    const removed = [];
+    const runtime = {
+      request: async () => ({}),
+    };
+    const app = express();
+    app.use(express.json());
+    registerPiRuntimeRoutes(app, {
+      getPiSessionDaemonRuntime: () => runtime,
+      multiRunStore: { removeSessions: async (ids) => { removed.push(ids); } },
+      sessionShelfStore: { remove: async () => undefined, read: async () => ({ sessions: [] }) },
+      archiveStore: { read: async () => ({}) },
+    });
+    const server = await listen(app);
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/pi/sessions/fusion-9`, { method: 'DELETE' });
+      expect(response.status).toBe(204);
+      expect(removed).toEqual([['fusion-9']]);
+    } finally {
+      await close(server);
+    }
+  });
+});
+
+describe('extension dialog written answers', () => {
+  it('forwards a custom answer to the daemon and refuses an empty one', async () => {
+    const payloads = [];
+    const runtime = {
+      request: async (command, payload) => {
+        if (command === 'extensions.respond') {
+          payloads.push(payload);
+          return { resolved: true };
+        }
+        return {};
+      },
+    };
+    const app = express();
+    app.use(express.json());
+    registerPiRuntimeRoutes(app, { getPiSessionDaemonRuntime: () => runtime, archiveStore: { read: async () => ({}) } });
+    const server = await listen(app);
+    const base = 'http://127.0.0.1:' + server.address().port + '/api/pi/extensions/respond';
+    try {
+      const ok = await fetch(base, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: 'r-1', value: 'can you see this answer?', custom: true }),
+      });
+      expect(ok.status).toBe(204);
+      expect(payloads.at(-1)).toMatchObject({ requestId: 'r-1', value: 'can you see this answer?', custom: true });
+      const empty = await fetch(base, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId: 'r-1', value: '', custom: true }),
+      });
+      expect(empty.status).toBe(400);
+    } finally {
+      await close(server);
     }
   });
 });

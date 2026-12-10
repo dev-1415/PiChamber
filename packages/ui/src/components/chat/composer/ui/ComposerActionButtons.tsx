@@ -54,6 +54,10 @@ export const ComposerActionButtons = React.memo(function ComposerActionButtons(p
     
 
     const ready = canSend && Boolean(currentSessionId || newSessionDraftOpen) && !isSending;
+    // OpenChamber parity: the send/stop controls are flat discs — the
+    // composer's text colour as fill with the glyph cut out in its own
+    // surface colour; a quiet tone step when there is nothing to send.
+    const discClass = cn('oc-action-disc', isMobile ? 'size-7' : 'size-full');
     const sendButton = (
         <button
             type={isMobile ? 'button' : 'submit'}
@@ -68,23 +72,20 @@ export const ComposerActionButtons = React.memo(function ComposerActionButtons(p
             }}
             className={cn(
                 footerIconButtonClass,
-                // Ready to send, it fills like the other finishing actions, so
-                // a sendable draft is obvious at a glance; otherwise a faint glyph.
-                ready
-                    ? 'rounded-full bg-[var(--primary-base)] text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)]'
-                    : 'opacity-30',
                 // A shell command runs rather than sends, and the button says so.
-                isShellMode && !isSending && 'w-auto gap-1 rounded-full px-2.5 typography-ui-label font-medium',
-                isSending && 'animate-pulse'
+                isShellMode && !isSending && 'w-auto gap-1 px-2.5 typography-ui-label font-medium',
+                isSending && 'animate-pulse',
             )}
             aria-label={isSending ? "Creating session…" : disabledReason || (isShellMode ? "Run command" : "Send message")}
             title={isSending ? "Creating session…" : disabledReason || (isShellMode ? "Run command" : undefined)}
         >
-            {isSending
-                ? <WorkingMark className={sendIconSizeClass} />
-                : isShellMode
-                    ? <><Icon name="play" className="size-3.5" />{'Run'}</>
-                    : <Icon name="send-plane-2" className={cn(sendIconSizeClass, ready && 'size-3.5')} />}
+            <span className={cn(discClass, isShellMode && !isSending && 'w-auto px-2.5')} data-idle={ready || isShellMode ? undefined : ''}>
+                {isSending
+                    ? <WorkingMark className={sendIconSizeClass} />
+                    : isShellMode
+                        ? <><Icon name="play" className="size-3.5" />{'Run'}</>
+                        : <Icon name="arrow-up" className={cn(sendIconSizeClass, ready && 'size-3.5')} />}
+            </span>
         </button>
     );
 
@@ -107,12 +108,12 @@ export const ComposerActionButtons = React.memo(function ComposerActionButtons(p
                     className={cn(
                         footerIconButtonClass,
                         'absolute z-20 bottom-full left-1/2 -translate-x-1/2 mb-1',
-                        currentSessionId && canSend ? 'text-primary hover:text-primary' : 'opacity-30'
+                        currentSessionId && canSend ? 'text-primary hover:text-primary' : 'opacity-30',
                     )}
                     aria-label={disabledReason || "Add follow-up"}
                     title={disabledReason || undefined}
                 >
-                    <Icon name="send-plane-2" className={cn(sendIconSizeClass, '-rotate-90')} />
+                    <Icon name="time" className={sendIconSizeClass} />
                 </button>
             ) : null}
             <button
@@ -120,11 +121,13 @@ export const ComposerActionButtons = React.memo(function ComposerActionButtons(p
                 onClick={onAbort}
                 className={cn(
                     footerIconButtonClass,
-                    'text-[var(--status-error)] hover:text-[var(--status-error)]'
+                    'text-[var(--status-error)] hover:text-[var(--status-error)]',
                 )}
                 aria-label={"Stop generating"}
             >
-                <StopIcon className={cn(stopIconSizeClass)} />
+                {hasContent
+                    ? <StopIcon className={cn(stopIconSizeClass)} />
+                    : <span className={discClass} data-idle=""><StopIcon className={cn(stopIconSizeClass, 'text-[var(--status-error)]')} /></span>}
             </button>
         </div>
     );

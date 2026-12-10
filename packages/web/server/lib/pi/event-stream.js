@@ -81,6 +81,10 @@ export const openPiEventStream = ({
   terminateTimeoutMs = DEFAULT_EVENT_STREAM_TERMINATE_TIMEOUT_MS,
   registry,
   respondWithError,
+  // Server-originated named events (server-event-bus.js): receives a
+  // publisher and returns its unsubscribe. Frames go through the same
+  // dead-response and byte-bound guards as session frames and heartbeats.
+  serverEvents,
 }) => {
   let closed = false;
   let heartbeat;
@@ -124,6 +128,8 @@ export const openPiEventStream = ({
     }
   };
 
+  let stopServerEvents;
+
   function cleanup() {
     if (closed) return;
     closed = true;
@@ -132,6 +138,11 @@ export const openPiEventStream = ({
     clearTerminateTimer();
     abort.abort();
     closeSubscriptionOnce(subscriptionClose);
+    try {
+      stopServerEvents?.();
+    } catch {
+      // An unsubscribe that throws must not break teardown.
+    }
     req.off('close', onGone);
     res.off('close', onResClose);
     res.off('drain', onDrain);
@@ -223,6 +234,23 @@ export const openPiEventStream = ({
   res.once('close', onResClose);
   res.on('error', onGone);
   registry?.add(connection);
+
+  // Server-originated named events register before the daemon subscription
+  // opens, so a publish during the opening window still reaches this
+  // connection. The writer enforces the same dead-response and byte-bound
+  // guards as session frames; a missed announcement is covered by the
+  // client's next settings poll.
+  if (serverEvents) {
+    try {
+      stopServerEvents = serverEvents.subscribe((name, payload) => {
+        if (isDead()) return;
+        write(`event: ${name}\ndata: ${JSON.stringify(payload)}\n\n`);
+      });
+    } catch {
+      // A bus that refuses the connection keeps its session stream.
+      stopServerEvents = undefined;
+    }
+  }
 
   void (async () => {
     let attach;

@@ -60,27 +60,20 @@ describe('isUserBubbleContentPart', () => {
 });
 
 describe('UserMessageBody footer', () => {
-  test('renders attachments in the footer below the text content', () => {
+  test('renders attachments inline above the text content', () => {
     const markup = renderToStaticMarkup(
       <UserMessageBody {...baseProps} parts={[textPart, filePart]} />,
     );
     expect(markup).toContain('Hello world');
-    expect(markup).toContain('View 1 attachment');
+    // Attachments render as their own inline row (OpenChamber parity), above
+    // the message text — not as a footer chip popover.
     expect(markup).toContain('notes.zip');
-    // Footer (group/user-actions) comes after the message text in DOM order,
-    // and attachments no longer render in their own in-bubble row.
-    expect(markup.indexOf('View 1 attachment')).toBeGreaterThan(
-      markup.indexOf('Hello world'),
-    );
+    expect(markup.indexOf('notes.zip')).toBeLessThan(markup.indexOf('Hello world'));
     expect(markup).toContain('group/user-actions');
-    expect(markup).not.toContain('mt-2 pt-1 flex items-center justify-end');
-    // Footer order: hover actions on the left, attachments on the right.
-    expect(markup.indexOf('View 1 attachment')).toBeGreaterThan(
-      markup.indexOf('Fork conversation from here'),
-    );
+    expect(markup).not.toContain('View 1 attachment');
   });
 
-  test('external-actions mode renders the attachment footer without bubble content', () => {
+  test('external-actions mode renders the action row without bubble content or attachments', () => {
     const markup = renderToStaticMarkup(
       <UserMessageBody
         {...baseProps}
@@ -88,7 +81,10 @@ describe('UserMessageBody footer', () => {
         userActionsMode="external-actions"
       />,
     );
-    expect(markup).toContain('View 1 attachment');
+    // ChatMessage renders the content branch (with the attachment row) inside
+    // the bubble; the actions branch stays attachments-free so the image is
+    // not shown twice.
+    expect(markup).not.toContain('notes.zip');
     expect(markup).toContain('group/user-actions');
   });
 

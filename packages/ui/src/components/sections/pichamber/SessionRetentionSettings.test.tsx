@@ -27,7 +27,13 @@ describe('Archive and delete settings', () => {
 
     const on = render(7, 0);
     expect(on).not.toContain(SUGGESTION);
-    expect(on).not.toContain('>Turn on</button>');
+    // Both rows carry an explicit state button now. Scope the archive
+    // assertion to the archive row: it is on, so it offers Turn off, while
+    // the Turn on above belongs to the off delete row.
+    const [archiveRow, deleteRow] = on.split('sessions.auto-delete');
+    expect(archiveRow).toContain('>Turn off</button>');
+    expect(archiveRow).not.toContain('>Turn on</button>');
+    expect(deleteRow).toContain('>Turn on</button>');
   });
 
   test('the delete warning shows only while auto-delete is on', () => {

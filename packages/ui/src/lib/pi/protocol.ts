@@ -927,9 +927,83 @@ export interface PiChamberDefaultsUpdateInput {
   extensionUi?: PiExtensionUiMode | null;
 }
 
+/**
+ * Pi's own `compaction` settings block, as stored in Pi's global settings
+ * file. `null` means the field is unset and Pi's default applies.
+ */
+export interface PiCompactionStoredSettings {
+  enabled: boolean | null;
+  reserveTokens: number | null;
+  keepRecentTokens: number | null;
+}
+
+export interface PiCompactionSettingsResponse {
+  compaction: PiCompactionStoredSettings;
+  /** Pi's built-in defaults for unset fields. */
+  defaults: { enabled: boolean; reserveTokens: number; keepRecentTokens: number };
+  /** True when the file is saved but active Pi runtimes await an idle edge. */
+  deferred?: boolean;
+}
+
+export interface PiCompactionSettingsUpdateInput {
+  enabled?: boolean | null;
+  reserveTokens?: number | null;
+  keepRecentTokens?: number | null;
+}
+
 // ---------------------------------------------------------------------------
 // Resources
 // ---------------------------------------------------------------------------
+
+/** A curated skills-catalog source (OpenChamber parity). */
+export interface PiSkillsCatalogSource {
+  id: string;
+  label: string;
+  description: string;
+}
+
+/** One model reference for a multi-run lane or fusion judge. */
+export interface PiMultiRunModelRef {
+  providerId: string;
+  modelId: string;
+}
+
+export interface PiMultiRunMember {
+  sessionId: string;
+  model: PiMultiRunModelRef;
+  role: 'run' | 'fusion';
+  order: number;
+}
+
+/** One "Run on several models" run: its lanes (and fusion) under one group. */
+export interface PiMultiRunGroup {
+  id: string;
+  title: string;
+  directory: string | null;
+  createdAt: number;
+  members: PiMultiRunMember[];
+}
+
+/** One catalog entry: a skill directory in the source repository. */
+export interface PiSkillsCatalogItem {
+  name: string;
+  description: string;
+  directory: string;
+}
+
+export interface PiSkillsCatalogInstallInput {
+  source: string;
+  skill: string;
+  scope: 'project' | 'global';
+  /** Required for project scope. */
+  directory?: string;
+  force?: boolean;
+}
+
+export interface PiSkillsCatalogInstallResult {
+  name: string;
+  location: 'project' | 'global';
+}
 
 export interface PiResourceListResponse {
   skills: PiResource[];
@@ -1530,6 +1604,8 @@ export interface PiExtensionFormField {
   placeholder?: string;
   /** Select choices. */
   options?: string[];
+  /** `select`: also offer an "Other…" free-text answer. */
+  allowOther?: boolean;
   /** Initial value as a string (checkbox: 'true'/'false'). */
   initial?: string;
   min?: number;
@@ -1541,6 +1617,8 @@ export interface PiExtensionChoice {
   id: string;
   label: string;
   description?: string;
+  /** The recommended option leads the list with a tag. */
+  recommended?: boolean;
 }
 
 export interface PiExtensionDialogPayload {

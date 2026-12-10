@@ -37,6 +37,14 @@ import {
   type PiSettingsUpdateInput,
   type PiSettingsUpdateResponse,
   type PiChamberDefaultsUpdateInput,
+  type PiCompactionSettingsResponse,
+  type PiCompactionSettingsUpdateInput,
+  type PiSkillsCatalogSource,
+  type PiSkillsCatalogItem,
+  type PiSkillsCatalogInstallInput,
+  type PiSkillsCatalogInstallResult,
+  type PiMultiRunGroup,
+  type PiMultiRunModelRef,
   type PiProviderSetModelsInput,
   type PiProviderAddModelInput,
   type PiProviderConfigResponse,
@@ -1156,6 +1164,103 @@ export class PiService {
   async setPiChamberDefaults(input: PiChamberDefaultsUpdateInput, scope?: PiClientScope): Promise<Pick<PiSettingsSnapshot, 'pichamber'>> {
     assertRuntimeUnchanged(scope);
     return jsonRequest<PiChamberDefaultsUpdateInput, Pick<PiSettingsSnapshot, 'pichamber'>>('/api/pi/settings/defaults', {
+      method: 'PUT', body: input, ...(scope?.runtimeKey ? { runtimeKey: scope.runtimeKey } : {}),
+    });
+  }
+
+  /** Pi's own compaction settings from the agent settings file. */
+  async getCompactionSettings(scope?: PiClientScope): Promise<PiCompactionSettingsResponse> {
+    assertRuntimeUnchanged(scope);
+    return jsonRequest<undefined, PiCompactionSettingsResponse>('/api/pi/compaction-settings', {
+      method: 'GET', ...(scope?.runtimeKey ? { runtimeKey: scope.runtimeKey } : {}),
+    });
+  }
+
+  /** Curated skills-catalog sources (OpenChamber parity). */
+  async getSkillsCatalog(scope?: PiClientScope): Promise<{ sources: PiSkillsCatalogSource[] }> {
+    assertRuntimeUnchanged(scope);
+    return jsonRequest<undefined, { sources: PiSkillsCatalogSource[] }>('/api/pi/skills/catalog', {
+      method: 'GET', ...(scope?.runtimeKey ? { runtimeKey: scope.runtimeKey } : {}),
+    });
+  }
+
+  /** One catalog source's skill entries; `refresh` re-clones it. */
+  async getSkillsCatalogItems(
+    source: string,
+    options?: { refresh?: boolean; scope?: PiClientScope },
+  ): Promise<{ items: PiSkillsCatalogItem[] }> {
+    const clientScope = options?.scope;
+    assertRuntimeUnchanged(clientScope);
+    return jsonRequest<undefined, { items: PiSkillsCatalogItem[] }>('/api/pi/skills/catalog/items', {
+      method: 'GET',
+      query: { source, ...(options?.refresh ? { refresh: 'true' } : {}) },
+      ...(clientScope?.runtimeKey ? { runtimeKey: clientScope.runtimeKey } : {}),
+    });
+  }
+
+  /** Install a catalog skill into a Pi-discovered skills directory. */
+  async installCatalogSkill(
+    input: PiSkillsCatalogInstallInput,
+    scope?: PiClientScope,
+  ): Promise<PiSkillsCatalogInstallResult> {
+    assertRuntimeUnchanged(scope);
+    const result = await jsonRequest<PiSkillsCatalogInstallInput, { installed: PiSkillsCatalogInstallResult }>(
+      '/api/pi/skills/catalog/install',
+      { method: 'POST', body: input, ...(scope?.runtimeKey ? { runtimeKey: scope.runtimeKey } : {}) },
+    );
+    return result.installed;
+  }
+
+  /** Remove an installed skill directory. */
+  async uninstallCatalogSkill(
+    input: { skill: string; scope: 'project' | 'global'; directory?: string },
+    scope?: PiClientScope,
+  ): Promise<PiSkillsCatalogInstallResult> {
+    assertRuntimeUnchanged(scope);
+    const result = await jsonRequest<{ skill: string; scope: 'project' | 'global'; directory?: string }, { uninstalled: PiSkillsCatalogInstallResult }>(
+      '/api/pi/skills/catalog/uninstall',
+      { method: 'POST', body: input, ...(scope?.runtimeKey ? { runtimeKey: scope.runtimeKey } : {}) },
+    );
+    return result.uninstalled;
+  }
+
+  /** The multi-run groups (clubbed "Run on several models" sessions). */
+  async listMultiRuns(scope?: PiClientScope): Promise<PiMultiRunGroup[]> {
+    assertRuntimeUnchanged(scope);
+    const result = await jsonRequest<undefined, { groups: PiMultiRunGroup[] }>('/api/pi/multi-runs', {
+      method: 'GET', ...(scope?.runtimeKey ? { runtimeKey: scope.runtimeKey } : {}),
+    });
+    return result.groups;
+  }
+
+  /** Launch one prompt on several models; returns the created run. */
+  async launchMultiRun(
+    input: { title?: string; models: PiMultiRunModelRef[]; prompt: string; directory?: string },
+    scope?: PiClientScope,
+  ): Promise<PiMultiRunGroup | null> {
+    assertRuntimeUnchanged(scope);
+    const result = await jsonRequest<typeof input, { group: PiMultiRunGroup | null }>('/api/pi/multi-runs/launch', {
+      method: 'POST', body: input, ...(scope?.runtimeKey ? { runtimeKey: scope.runtimeKey } : {}),
+    });
+    return result.group;
+  }
+
+  /** Fuse selected lanes' answers into one judge-model session. */
+  async fuseMultiRun(
+    input: { groupId: string; laneSessionIds: string[]; judgeModel: PiMultiRunModelRef },
+    scope?: PiClientScope,
+  ): Promise<string | null> {
+    assertRuntimeUnchanged(scope);
+    const result = await jsonRequest<typeof input, { fusion: { groupId: string; sessionId: string } }>('/api/pi/multi-runs/fuse', {
+      method: 'POST', body: input, ...(scope?.runtimeKey ? { runtimeKey: scope.runtimeKey } : {}),
+    });
+    return result.fusion.sessionId;
+  }
+
+  /** Patch Pi's compaction settings; `null` clears a field back to Pi's default. */
+  async setCompactionSettings(input: PiCompactionSettingsUpdateInput, scope?: PiClientScope): Promise<PiCompactionSettingsResponse> {
+    assertRuntimeUnchanged(scope);
+    return jsonRequest<PiCompactionSettingsUpdateInput, PiCompactionSettingsResponse>('/api/pi/compaction-settings', {
       method: 'PUT', body: input, ...(scope?.runtimeKey ? { runtimeKey: scope.runtimeKey } : {}),
     });
   }

@@ -17,6 +17,23 @@ export function getTypographyVariable(key: SemanticTypographyKey): string {
   return `--text-${key.replace(/([A-Z])/g, '-$1').toLowerCase()}`;
 }
 
+/**
+ * The semantic text sizes scaled by a percentage, as inline CSS variables for
+ * a subtree (OpenChamber parity: the chat column carries its own scale so a
+ * chat text size never leaks into the rest of the interface). `100` scales
+ * nothing and returns `undefined`.
+ */
+export function getScaledTypographyStyle(
+  percent: number,
+  base: Record<SemanticTypographyKey, string> = SEMANTIC_TYPOGRAPHY,
+): Record<string, string> | undefined {
+  if (percent === 100) return undefined;
+  const scale = percent / 100;
+  // SAFETY: base is typed by SemanticTypographyKey, so its own keys are those keys.
+  const entries = Object.entries(base) as Array<[SemanticTypographyKey, string]>;
+  return Object.fromEntries(entries.map(([key, size]) => [getTypographyVariable(key), `calc(${size} * ${scale})`]));
+}
+
 export const typography = {
 
   semanticMarkdown: {

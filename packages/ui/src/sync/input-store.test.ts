@@ -345,3 +345,46 @@ describe("input-store per-draft attachment slots", () => {
     expect(Object.keys(useInputStore.getState().stashedAttachmentsByDraft)).toHaveLength(0)
   })
 })
+
+describe("input-store active editor file (VS Code host broadcast)", () => {
+  const editorFile = {
+    filePath: "C:/ws/project/src/app.ts",
+    fileName: "app.ts",
+    relativePath: "src/app.ts",
+    fileSize: 128,
+    selection: { startLine: 2, endLine: 85, text: "const a = 1;" },
+  }
+
+  afterEach(() => {
+    useInputStore.getState().setActiveEditorFile(null)
+  })
+
+  test("stores the broadcast snapshot and clears it with null", () => {
+    useInputStore.getState().setActiveEditorFile(editorFile)
+    expect(useInputStore.getState().activeEditorFile).toEqual(editorFile)
+    useInputStore.getState().setActiveEditorFile(null)
+    expect(useInputStore.getState().activeEditorFile).toBeNull()
+  })
+
+  test("dedupes an identical rebroadcast (same object identity churn)", () => {
+    useInputStore.getState().setActiveEditorFile(editorFile)
+    const first = useInputStore.getState().activeEditorFile
+    // An equal-but-distinct snapshot must not replace the reference.
+    useInputStore.getState().setActiveEditorFile({ ...editorFile, selection: { ...editorFile.selection } })
+    expect(useInputStore.getState().activeEditorFile).toBe(first)
+  })
+
+  test("replaces the snapshot when the selection changes", () => {
+    useInputStore.getState().setActiveEditorFile(editorFile)
+    useInputStore.getState().setActiveEditorFile({
+      ...editorFile,
+      selection: { startLine: 9, endLine: 9, text: "x" },
+    })
+    expect(useInputStore.getState().activeEditorFile?.selection).toEqual({ startLine: 9, endLine: 9, text: "x" })
+  })
+
+  test("defaults to null (every non-VS Code runtime)", () => {
+    // The store initializes without the field ever being set.
+    expect(useInputStore.getState().activeEditorFile).toBeNull()
+  })
+})

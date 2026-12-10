@@ -39,6 +39,8 @@ export interface DensityAndTypeSectionProps {
   setMonoFont: (font: MonoFontOption) => void;
   fontSize: number;
   setFontSize: (size: number) => void;
+  chatFontSize: number;
+  setChatFontSize: (size: number) => void;
   terminalFontSize: number;
   setTerminalFontSize: (size: number) => void;
   editorFontSize: number;
@@ -58,6 +60,8 @@ export const DensityAndTypeSection: React.FC<DensityAndTypeSectionProps> = ({
   setMonoFont,
   fontSize,
   setFontSize,
+  chatFontSize,
+  setChatFontSize,
   terminalFontSize,
   setTerminalFontSize,
   editorFontSize,
@@ -181,6 +185,37 @@ export const DensityAndTypeSection: React.FC<DensityAndTypeSectionProps> = ({
                   disabled={fontSize === 100}
                   className={SETTINGS_ICON_BUTTON_CLASS}
                   aria-label={'Reset font size'}
+                  title={'Reset'}
+                >
+                  <Icon name="restart" className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            </SettingsStackedField>
+          )}
+          {shouldShow('fontSize') && (
+            <SettingsStackedField
+              label={'Chat font size'}
+              settingsItem="appearance.chat-font-size"
+              controlClassName="w-full"
+            >
+              <div className={SETTINGS_NUMBER_STEPPER_ROW_CLASS}>
+                <NumberInput
+                  value={chatFontSize}
+                  onValueChange={setChatFontSize}
+                  min={50}
+                  max={200}
+                  step={5}
+                  aria-label={'Chat font size percentage'}
+                />
+                <span className={SETTINGS_NUMBER_UNIT_CLASS}>%</span>
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setChatFontSize(100)}
+                  disabled={chatFontSize === 100}
+                  className={SETTINGS_ICON_BUTTON_CLASS}
+                  aria-label={'Reset chat font size'}
                   title={'Reset'}
                 >
                   <Icon name="restart" className="h-3.5 w-3.5" />

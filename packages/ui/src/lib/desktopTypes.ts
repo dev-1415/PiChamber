@@ -121,6 +121,7 @@ export type DesktopSettings = {
   expandedEditorToolbar?: boolean;
   wrapLinesByDefault?: boolean;
   fontSize?: number;
+  chatFontSize?: number;
   terminalFontSize?: number;
   terminalShell?: TerminalShell;
   terminalLoginShells?: TerminalShell[];

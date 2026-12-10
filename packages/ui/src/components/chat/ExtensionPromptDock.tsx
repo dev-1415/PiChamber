@@ -6,12 +6,11 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { getSessionDisplayTitle } from '@/lib/chat/sessionTitle';
 import { SessionNeedsInputIndicator } from '@/components/session/sidebar/SessionNeedsInputIndicator';
 import { formatNeedsInputLabel } from '@/components/session/sidebar/sessionAttention';
-import type { PiExtensionDialogPayload, PiPendingInputSummary } from '@/lib/pi/protocol';
+import type { PiExtensionChoice, PiExtensionDialogPayload, PiPendingInputSummary } from '@/lib/pi/protocol';
 import { stripAnsi } from '@/lib/pi/ansi';
 import { AnsiText } from '@/components/chat/AnsiText';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/icon/Icon';
-import { Radio } from '@/components/ui/radio';
 import { Kbd } from '@/components/ui/KeyHints';
 import { cn } from '@/lib/utils';
 import { resolveSelectKeyAction } from './extensionPromptKeys';
@@ -20,6 +19,7 @@ import { useQuestionDrawn } from '@/plugins/questions';
 import {
   MAX_CHOICE_NOTE_CHARS,
   choiceAnswer,
+  customAnswer,
   respondToExtensionDialog,
   type DialogAnswer,
 } from './extensionDialogRespond';
@@ -96,7 +96,53 @@ interface SelectBodyProps {
   setHighlightedIndex: React.Dispatch<React.SetStateAction<number>>;
 }
 
-const ignoreRadioChange = (): void => {};
+/** One choice as a pill button (OpenChamber parity): the recommended choice
+ *  leads with its tag, hover only highlights, and the pick is the click. */
+const OptionPillRow: React.FC<{
+  option: { id: string; label: string; description?: string; recommended?: boolean };
+  index: number;
+  highlighted: boolean;
+  onHover: () => void;
+  onSelect: () => void;
+}> = ({ option, index, highlighted, onHover, onSelect }) => {
+  const quickKey = index < 9 ? index + 1 : undefined;
+  return (
+    <Button
+      type="button"
+      role="option"
+      aria-selected={highlighted}
+      tabIndex={highlighted ? 0 : -1}
+      variant={option.recommended === true ? 'default' : 'outline'}
+      className="h-auto min-h-8 w-full justify-start whitespace-normal py-1.5 text-start"
+      onMouseEnter={onHover}
+      onFocus={onHover}
+      onClick={onSelect}
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block break-words typography-ui-label">
+          <AnsiText text={option.label} />
+          {option.recommended === true ? (
+            <span className="ml-1.5 whitespace-nowrap font-normal opacity-70">Recommended</span>
+          ) : null}
+        </span>
+        {option.description ? (
+          <span className="mt-0.5 block break-words typography-meta font-normal opacity-70">
+            <AnsiText text={option.description} />
+          </span>
+        ) : null}
+      </span>
+      {quickKey !== undefined ? <Kbd>{quickKey}</Kbd> : null}
+    </Button>
+  );
+};
+
+/** OpenChamber parity: the recommended choice leads the list. */
+const orderChoices = (choices: readonly PiExtensionChoice[]): PiExtensionChoice[] => {
+  const recommended = choices.find((choice) => choice.recommended === true);
+  return recommended
+    ? [recommended, ...choices.filter((choice) => choice !== recommended)]
+    : [...choices];
+};
 
 const SelectBody: React.FC<SelectBodyProps> = ({
   request,
@@ -113,52 +159,22 @@ const SelectBody: React.FC<SelectBodyProps> = ({
       {request.message && (
         <p id={messageId} className="mb-2 text-sm text-muted-foreground"><AnsiText text={request.message} /></p>
       )}
-      {/* Rows bleed into the card padding so the radios line up with the text above. */}
+      {/* Rows bleed into the card padding so the pills line up with the text above. */}
       <div
-        className="-mx-2 flex max-h-60 flex-col overflow-y-auto"
+        className="-mx-2 flex max-h-60 flex-col gap-1.5 overflow-y-auto"
         role="listbox"
         aria-label={name}
       >
-        {options.map((option, index) => {
-          const isHighlighted = index === highlightedIndex;
-          const quickKey = index < 9 ? index + 1 : undefined;
-
-          return (
-            <button
-              key={option}
-              type="button"
-              role="option"
-              aria-selected={isHighlighted}
-              tabIndex={isHighlighted ? 0 : -1}
-              onMouseEnter={() => setHighlightedIndex(index)}
-              onFocus={() => setHighlightedIndex(index)}
-              onClick={() => onRespond({ value: option })}
-              className={cn(
-                'flex w-full items-start gap-2.5 rounded-xl px-2 py-1.5 text-left outline-none',
-                'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-interactive-focusRing',
-                isHighlighted && 'bg-interactive-hover',
-              )}
-            >
-              {/* h-5 matches the label's first line box, so the radio and key stay on it when the label wraps. */}
-              <span className="flex h-5 shrink-0 items-center">
-                <Radio checked={isHighlighted} onChange={ignoreRadioChange} decorative />
-              </span>
-              <span
-                className={cn(
-                  'min-w-0 flex-1 break-words typography-ui-label',
-                  isHighlighted ? 'text-foreground' : 'text-muted-foreground',
-                )}
-              >
-                <AnsiText text={option} />
-              </span>
-              {quickKey !== undefined && (
-                <span className="flex h-5 shrink-0 items-center">
-                  <Kbd>{quickKey}</Kbd>
-                </span>
-              )}
-            </button>
-          );
-        })}
+        {options.map((option, index) => (
+          <OptionPillRow
+            key={option}
+            option={{ id: option, label: option }}
+            index={index}
+            highlighted={index === highlightedIndex}
+            onHover={() => setHighlightedIndex(index)}
+            onSelect={() => onRespond({ value: option })}
+          />
+        ))}
       </div>
     </div>
   );
@@ -167,6 +183,7 @@ const SelectBody: React.FC<SelectBodyProps> = ({
 interface ChooseBodyProps {
   request: PiExtensionDialogPayload;
   onChoose: (choiceId: string) => void;
+  onCustom: (text: string) => void;
   messageId: string;
   name: string;
   highlightedIndex: number;
@@ -179,6 +196,7 @@ interface ChooseBodyProps {
 const ChooseBody: React.FC<ChooseBodyProps> = ({
   request,
   onChoose,
+  onCustom,
   messageId,
   name,
   highlightedIndex,
@@ -187,6 +205,7 @@ const ChooseBody: React.FC<ChooseBodyProps> = ({
   setNote,
 }) => {
   const choices = request.choices ?? [];
+  const ordered = orderChoices(choices);
 
   return (
     <div>
@@ -194,62 +213,48 @@ const ChooseBody: React.FC<ChooseBodyProps> = ({
         <p id={messageId} className="mb-2 text-sm text-muted-foreground"><AnsiText text={request.message} /></p>
       )}
       <div
-        className="-mx-2 flex max-h-60 flex-col overflow-y-auto"
+        className="-mx-2 flex max-h-60 flex-col gap-1.5 overflow-y-auto"
         role="listbox"
         aria-label={name}
       >
-        {choices.map((choice, index) => {
-          const isHighlighted = index === highlightedIndex;
-          const quickKey = index < 9 ? index + 1 : undefined;
-
-          return (
-            <button
-              key={choice.id}
-              type="button"
-              role="option"
-              aria-selected={isHighlighted}
-              tabIndex={isHighlighted ? 0 : -1}
-              onMouseEnter={() => setHighlightedIndex(index)}
-              onFocus={() => setHighlightedIndex(index)}
-              onClick={() => onChoose(choice.id)}
-              className={cn(
-                'flex w-full items-start gap-2.5 rounded-xl px-2 py-1.5 text-left outline-none',
-                'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-interactive-focusRing',
-                isHighlighted && 'bg-interactive-hover',
-              )}
-            >
-              <span className="flex h-5 shrink-0 items-center">
-                <Radio checked={isHighlighted} onChange={ignoreRadioChange} decorative />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block break-words typography-ui-label text-foreground">
-                  <AnsiText text={choice.label} />
-                </span>
-                {choice.description ? (
-                  <span className="block break-words typography-meta text-muted-foreground">
-                    <AnsiText text={choice.description} />
-                  </span>
-                ) : null}
-              </span>
-              {quickKey !== undefined && (
-                <span className="flex h-5 shrink-0 items-center">
-                  <Kbd>{quickKey}</Kbd>
-                </span>
-              )}
-            </button>
-          );
-        })}
+        {ordered.map((choice, index) => (
+          <OptionPillRow
+            key={choice.id}
+            option={choice}
+            index={index}
+            highlighted={index === highlightedIndex}
+            onHover={() => setHighlightedIndex(index)}
+            onSelect={() => onChoose(choice.id)}
+          />
+        ))}
       </div>
       {request.allowNote ? (
-        <input
-          type="text"
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-          placeholder="Add a note (optional)"
-          aria-label="Note to send with your choice"
-          maxLength={MAX_CHOICE_NOTE_CHARS}
-          className="mt-2 w-full rounded-md border bg-transparent px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-interactive-focusRing"
-        />
+        <div className="mt-2">
+          {/* The field is the written answer: Enter or Send submits it on its
+              own; picking an option above still carries it as a note. */}
+          <input
+            type="text"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && note.trim().length > 0) {
+                event.preventDefault();
+                onCustom(note);
+              }
+            }}
+            placeholder="Type your own answer…"
+            aria-label="Type your own answer, or pick an option above"
+            maxLength={MAX_CHOICE_NOTE_CHARS}
+            className="w-full rounded-md border bg-transparent px-2.5 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-interactive-focusRing"
+          />
+          {note.trim().length > 0 ? (
+            <div className="mt-1.5 flex justify-end">
+              <Button type="button" variant="default" size="xs" onClick={() => onCustom(note)}>
+                Send
+              </Button>
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -371,6 +376,9 @@ interface FormBodyProps {
   messageId: string;
 }
 
+/** The select entry that switches a field to its free-text "Other…" answer. */
+const FORM_OTHER_OPTION_VALUE = '__pichamber_other__';
+
 const FormBody: React.FC<FormBodyProps> = ({ request, onRespond, messageId }) => {
   const initial: Record<string, string> = {};
   for (const field of request.fields ?? []) {
@@ -381,6 +389,16 @@ const FormBody: React.FC<FormBodyProps> = ({ request, onRespond, messageId }) =>
   }
 
   const [values, setValues] = React.useState(initial);
+  // A select that allows an own answer starts in "Other" mode when its
+  // initial value is not one of the offered options.
+  const initialOther: Record<string, boolean> = {};
+  for (const field of request.fields ?? []) {
+    if (field.allowOther === true && field.type === 'select' && typeof field.initial === 'string'
+      && field.initial.length > 0 && !(field.options ?? []).includes(field.initial)) {
+      initialOther[field.id] = true;
+    }
+  }
+  const [otherActive, setOtherActive] = React.useState<Record<string, boolean>>(initialOther);
   const [touchedSubmit, setTouchedSubmit] = React.useState(false);
 
   const missingRequired = (request.fields ?? []).filter(
@@ -463,18 +481,42 @@ const FormBody: React.FC<FormBodyProps> = ({ request, onRespond, messageId }) =>
                   className={inputClass}
                 />
               ) : field.type === 'select' ? (
-                <select
-                  value={value}
-                  onChange={(event) => setValue(event.target.value)}
-                  aria-invalid={invalid || undefined}
-                  className={inputClass}
-                >
-                  {(field.options ?? []).map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <select
+                    value={otherActive[field.id] === true ? FORM_OTHER_OPTION_VALUE : value}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      if (next === FORM_OTHER_OPTION_VALUE) {
+                        setValue('');
+                        setOtherActive((previous) => ({ ...previous, [field.id]: true }));
+                      } else {
+                        setValue(next);
+                        setOtherActive((previous) => ({ ...previous, [field.id]: false }));
+                      }
+                    }}
+                    aria-invalid={invalid || undefined}
+                    className={inputClass}
+                  >
+                    {(field.options ?? []).map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                    {field.allowOther === true ? (
+                      <option value={FORM_OTHER_OPTION_VALUE}>Other…</option>
+                    ) : null}
+                  </select>
+                  {field.allowOther === true && otherActive[field.id] === true ? (
+                    <input
+                      type="text"
+                      value={value}
+                      onChange={(event) => setValue(event.target.value)}
+                      placeholder={field.placeholder ? stripAnsi(field.placeholder) : 'Type your own answer…'}
+                      aria-invalid={invalid || undefined}
+                      className={inputClass}
+                    />
+                  ) : null}
+                </>
               ) : (
                 <input
                   type="text"
@@ -748,6 +790,10 @@ export const ExtensionPromptDock: React.FC<ExtensionPromptDockProps> = ({ sessio
     submit(choiceAnswer(choiceId, target?.request.allowNote ? note : ''));
   };
 
+  const sendCustom = (text: string) => {
+    submit(customAnswer(text));
+  };
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -799,7 +845,7 @@ export const ExtensionPromptDock: React.FC<ExtensionPromptDockProps> = ({ sessio
       if (isActivationKey && !isOptionTarget && event.target !== event.currentTarget) return;
 
       if (isChoose) {
-        const choice = target.request.choices?.[action.index];
+        const choice = orderChoices(target.request.choices ?? [])[action.index];
         if (!choice) return;
         event.preventDefault();
         choose(choice.id);
@@ -935,6 +981,7 @@ export const ExtensionPromptDock: React.FC<ExtensionPromptDockProps> = ({ sessio
               <ChooseBody
                 request={target.request}
                 onChoose={choose}
+                onCustom={sendCustom}
                 messageId={messageId}
                 name={name}
                 highlightedIndex={highlightedIndex}

@@ -20,6 +20,8 @@ import { SortableTabsStrip, type SortableTabsStripItem } from '@/components/ui/s
 import { DiffIcon } from '@/components/icons/DiffIcon';
 import { useUIStore, type MainTab } from '@/stores/useUIStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
+import { MultiRunLaunchDialog } from '@/components/multirun/MultiRunLaunchDialog';
+import { useMultiRunStore } from '@/stores/multiRunLaunchStore';
 import { useGlobalSessionStatus, useSession, useSessionMessages } from '@/sync/sync-context';
 import { SessionSandboxMark } from '@/components/session/SessionSandboxMark';
 import { useSync } from '@/sync/use-sync';
@@ -64,6 +66,10 @@ import { getRuntimeApiBaseUrl, getRuntimeEndpointGeneration, subscribeRuntimeEnd
 import { subscribeServerUpdateChannelChanged } from '@/lib/server-update-events';
 import { serverPlatformIcon, type ServerPlatformMetadata } from './header/serverPlatformIcon';
 import { ConnectedServerMenu } from './header/ConnectedServerMenu';
+import { VSCodeHeaderContextUsage } from './VSCodeHeaderContextUsage';
+import { useVSCodeSessionsViewStore } from './vscodeSessionsViewStore';
+import { useVSCodeWorkStatusStore } from './vscodeWorkStatusStore';
+import { isVSCodeRuntime } from '@/lib/vscodeBootstrap';
 import { useShallow } from 'zustand/react/shallow';
 import type { IconName } from "@/components/icon/icons";
 import { toast } from '@/components/ui';
@@ -134,6 +140,10 @@ export const Header: React.FC<HeaderProps> = ({
   const setSessionSwitcherOpen = useUIStore((state) => state.setSessionSwitcherOpen);
   const toggleSidebar = useUIStore((state) => state.toggleSidebar);
   const isSidebarOpen = useUIStore((state) => state.isSidebarOpen);
+  const workStatusOpen = useVSCodeWorkStatusStore((state) => state.open);
+  const toggleWorkStatus = useVSCodeWorkStatusStore((state) => state.toggle);
+  const vscodeSessionsViewOpen = useVSCodeSessionsViewStore((state) => state.open);
+  const toggleVSCodeSessionsView = useVSCodeSessionsViewStore((state) => state.toggle);
   const activeMainTab = useUIStore((state) => state.activeMainTab);
   const setActiveMainTab = useUIStore((state) => state.setActiveMainTab);
   const shortcutOverrides = useUIStore((state) => state.shortcutOverrides);
@@ -143,6 +153,9 @@ export const Header: React.FC<HeaderProps> = ({
 
   const isNewSessionDraftOpen = useSessionUIStore((state) => Boolean(state.newSessionDraft?.open));
   const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
+  const openNewSessionDraft = useSessionUIStore((state) => state.openNewSessionDraft);
+  const multiRunLaunchOpen = useMultiRunStore((state) => state.launchOpen);
+  const setMultiRunLaunchOpen = useMultiRunStore((state) => state.setLaunchOpen);
   const currentSessionStatus = useGlobalSessionStatus(currentSessionId ?? '');
   const currentSessionRecord = useSession(currentSessionId);
   const currentGlobalSession = React.useMemo((): HeaderSessionSnapshot | null => {
@@ -807,11 +820,14 @@ export const Header: React.FC<HeaderProps> = ({
   // a no-drag carve under the control cluster. Both animate so the session title
   // slides in/out in lockstep with the sidebar. When the sidebar is open the
   // overlay is over the sidebar, so the header only keeps normal content padding.
-  const headerInsetSpacerWidth = isSidebarOpen ? '0.75rem' : 'var(--oc-titlebar-left-inset, 0.75rem)';
+  // The VS Code webview hides the overlay entirely (MainLayout gate) and puts
+  // its sessions toggle in the header, so it reserves no overlay footprint.
+  const isVSCode = isVSCodeRuntime();
+  const headerInsetSpacerWidth = isVSCode || isSidebarOpen ? '0.75rem' : 'var(--oc-titlebar-left-inset, 0.75rem)';
   // Tablet overlay renders the toggle at h-9 (see TABLET_TOGGLE_BUTTON_CLASS
   // in TitlebarLeftControls); phone/regular paths still use the 32px desktop
   // toggle so the +0.5rem right margin matches in either case.
-  const headerControlsSpacerWidth = isSidebarOpen
+  const headerControlsSpacerWidth = isVSCode || isSidebarOpen
     ? '0px'
     : isDesktopApp && usesFramelessChrome
       ? 'calc(var(--oc-titlebar-controls-width, 5.5rem) + 0.5rem)'
@@ -1076,6 +1092,27 @@ export const Header: React.FC<HeaderProps> = ({
 
   const desktopSidebarActions = (
     <>
+      {/* VS Code webview: the sidebar header never renders here. The
+          multi-run control lives in the view titlebar beside settings (like
+          OpenChamber); the new-session button stays in the header cluster. */}
+      {isVSCodeRuntime() ? (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              // A new session leaves the full-surface sessions view behind.
+              useVSCodeSessionsViewStore.getState().setOpen(false);
+              openNewSessionDraft();
+            }}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-interactive-hover/60 hover:text-foreground"
+            aria-label={"New session"}
+            title={"New session"}
+          >
+            <Icon name="add" className="h-4 w-4" />
+          </button>
+          <MultiRunLaunchDialog open={multiRunLaunchOpen} onOpenChange={setMultiRunLaunchOpen} />
+        </>
+      ) : null}
       <OpenInAppButton directory={actionDirectory} className="mr-1" />
       {/* Electron can switch instances. Browser clients stay on their current
           origin and get a read-only summary of that connected server. */}
@@ -1095,12 +1132,31 @@ export const Header: React.FC<HeaderProps> = ({
         remoteUpdateError={remoteUpdateError}
         onOpenRemoteUpdate={openRemoteInstanceUpdate}
       />
-      ) : (
+      ) : isVSCodeRuntime() ? null : (
+        // VS Code webview: the extension owns the server connection (managed
+        // local server or configured URL); the "This server" badge would only
+        // duplicate chrome the host already shows.
         <ConnectedServerMenu
           open={isDesktopServicesOpen}
           onOpenChange={setIsDesktopServicesOpen}
         />
       )}
+      {/* OpenChamber parity: the work-status toggle and the context-window
+          ring sit at the header's right end in the VS Code webview. */}
+      {isVSCodeRuntime() ? (
+        <button
+          type="button"
+          data-work-status-toggle="true"
+          onClick={toggleWorkStatus}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-interactive-hover/60 hover:text-foreground"
+          aria-label={"Toggle work status panel"}
+          aria-pressed={workStatusOpen}
+          title={workStatusOpen ? "Hide work status" : "Show work status"}
+        >
+          <Icon name="window" className="h-4 w-4" />
+        </button>
+      ) : null}
+      {isVSCodeRuntime() ? <VSCodeHeaderContextUsage /> : null}
       <DesktopGitHubControl isMobile={isMobile} />
     </>
   );
@@ -1153,6 +1209,21 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         ) : (
           <div className="app-region-no-drag mr-3 flex min-w-0 max-w-full items-center gap-0.5 py-0.5 -my-0.5 text-left">
+            {isVSCodeRuntime() ? (
+              // OpenChamber parity: the back arrow opens the full-surface
+              // sessions view (its narrow-mode behavior), replacing the chat
+              // column until a session is selected or the surface is closed.
+              <button
+                type="button"
+                onClick={toggleVSCodeSessionsView}
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-interactive-hover/60 hover:text-foreground"
+                aria-label={vscodeSessionsViewOpen ? "Hide sessions" : "Open sessions"}
+                aria-pressed={vscodeSessionsViewOpen}
+                title={vscodeSessionsViewOpen ? "Hide sessions" : "Open sessions"}
+              >
+                <Icon name="arrow-left" className="h-4 w-4" />
+              </button>
+            ) : null}
             {!isSidebarOpen ? (
               <React.Suspense
                 fallback={

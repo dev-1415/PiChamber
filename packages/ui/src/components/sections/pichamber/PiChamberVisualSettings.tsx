@@ -10,6 +10,7 @@ import {
     isWebRuntime,
     setDesktopProcessPerformanceRecording,
 } from '@/lib/desktop';
+import { isVSCodeRuntime } from '@/lib/vscodeBootstrap';
 import { useDeviceInfo } from '@/lib/device';
 import { usePwaDetection } from '@/hooks/usePwaDetection';
 import { updateDesktopSettings } from '@/lib/persistence';
@@ -57,6 +58,8 @@ export const PiChamberVisualSettings: React.FC<PiChamberVisualSettingsProps> = (
     const setAutoSaveEnabled = useUIStore(state => state.setAutoSaveEnabled);
     const fontSize = useUIStore(state => state.fontSize);
     const setFontSize = useUIStore(state => state.setFontSize);
+    const chatFontSize = useUIStore(state => state.chatFontSize);
+    const setChatFontSize = useUIStore(state => state.setChatFontSize);
     const terminalFontSize = useUIStore(state => state.terminalFontSize);
     const setTerminalFontSize = useUIStore(state => state.setTerminalFontSize);
     const terminalShell = useUIStore(state => state.terminalShell);
@@ -234,7 +237,10 @@ export const PiChamberVisualSettings: React.FC<PiChamberVisualSettingsProps> = (
     const showMobileLayoutSetting = isMobile && isWebRuntime() && !isDesktopShell();
     const hasAppearanceSettings = (shouldShow('theme') || showMobileLayoutSetting || shouldShow('pwaInstallName') || shouldShow('pwaOrientation') || shouldShow('timeFormat') || shouldShow('weekStart'));
     const hasLayoutSettings = shouldShow('fontSize') || shouldShow('terminalFontSize') || shouldShow('editorFontSize') || shouldShow('spacing') || (shouldShow('inputBarOffset') && isMobile);
-    const hasNavigationSettings = shouldShow('sidebarViewMode') || shouldShow('terminalQuickKeys') || ((shouldShow('terminalShell') || shouldShow('terminalLoginShell'))) || shouldShow('fileEditorKeymap') || shouldShow('autoSaveEnabled') || shouldShow('expandedEditorToolbar') || shouldShow('wrapLinesByDefault');
+    // The VS Code sessions surface always shows the folder view, so the
+    // sidebar-view picker has no effect inside the extension.
+    const showSidebarViewSetting = shouldShow('sidebarViewMode') && !isVSCodeRuntime();
+    const hasNavigationSettings = showSidebarViewSetting || shouldShow('terminalQuickKeys') || ((shouldShow('terminalShell') || shouldShow('terminalLoginShell'))) || shouldShow('fileEditorKeymap') || shouldShow('autoSaveEnabled') || shouldShow('expandedEditorToolbar') || shouldShow('wrapLinesByDefault');
     const hasBehaviorSettings = shouldShow('diffLayout')
         || shouldShow('followUpBehavior')
         || shouldShow('showAllAgentResponses');
@@ -245,8 +251,10 @@ export const PiChamberVisualSettings: React.FC<PiChamberVisualSettingsProps> = (
     // when Appearance (or earlier sections) already rendered, keep the default divider.
     const behaviorSectionDivider = hasAppearanceSettings || hasLayoutSettings || hasNavigationSettings;
 
-    const showPwaInstallNameSetting = shouldShow('pwaInstallName') && isWebRuntime() && browserTab && !isDesktopShell();
-    const showPwaOrientationSetting = shouldShow('pwaOrientation') && isWebRuntime() && !isDesktopShell();
+    // The VS Code webview has no PWA manifest context: an install name or
+    // orientation could not take effect there (OpenChamber parity).
+    const showPwaInstallNameSetting = shouldShow('pwaInstallName') && isWebRuntime() && browserTab && !isDesktopShell() && !isVSCodeRuntime();
+    const showPwaOrientationSetting = shouldShow('pwaOrientation') && isWebRuntime() && !isDesktopShell() && !isVSCodeRuntime();
     const showMobileKeyboardModeSetting = shouldShow('mobileKeyboardMode') && isWebRuntime() && !isDesktopShell() && supportsMobileKeyboardResizeContent();
     const showTerminalShellSetting = (shouldShow('terminalShell') || shouldShow('terminalLoginShell'));
     const [availableTerminalShells, setAvailableTerminalShells] = React.useState<TerminalShellOption[]>([]);
@@ -441,7 +449,7 @@ export const PiChamberVisualSettings: React.FC<PiChamberVisualSettingsProps> = (
             {/* --- Navigation --- */}
             {hasNavigationSettings && (
                 <NavigationSection
-                    shouldShow={shouldShow}
+                    shouldShow={(setting) => (setting === 'sidebarViewMode' ? showSidebarViewSetting : shouldShow(setting))}
                     sidebarViewMode={sidebarViewMode}
                     onSidebarViewModeChange={handleSidebarViewModeChange}
                     fileEditorKeymap={fileEditorKeymap}
@@ -488,6 +496,8 @@ export const PiChamberVisualSettings: React.FC<PiChamberVisualSettingsProps> = (
                     setMonoFont={setMonoFont}
                     fontSize={fontSize}
                     setFontSize={setFontSize}
+                    chatFontSize={chatFontSize}
+                    setChatFontSize={setChatFontSize}
                     terminalFontSize={terminalFontSize}
                     setTerminalFontSize={setTerminalFontSize}
                     editorFontSize={editorFontSize}

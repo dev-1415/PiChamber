@@ -216,6 +216,13 @@ export const applyDesktopUiPreferences = (settings: DesktopSettings): void => {
   ) {
     store.setFontSize(settings.fontSize);
   }
+  if (
+    typeof settings.chatFontSize === 'number' &&
+    Number.isFinite(settings.chatFontSize) &&
+    settings.chatFontSize !== store.chatFontSize
+  ) {
+    store.setChatFontSize(settings.chatFontSize);
+  }
   if (Array.isArray(settings.draftStarters)) {
     // Legacy skill/command starters are dropped without conversion; only
     // prompt and built-in text starters survive. Comparison keeps the

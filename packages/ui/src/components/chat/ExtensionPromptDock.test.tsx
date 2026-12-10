@@ -121,7 +121,7 @@ describe('ExtensionPromptDock', () => {
     expect(markup.match(/role="option"/g)?.length).toBe(2);
     expect(markup.match(/role="option"[^>]*tabindex="0"/g)?.length).toBe(1);
     expect(markup.match(/<kbd/g)?.length).toBe(2);
-    expect(markup).toContain('placeholder="Add a note (optional)"');
+    expect(markup).toContain('placeholder="Type your own answer…"');
     expect(markup).toContain('maxLength="2000"');
   });
 
@@ -134,7 +134,7 @@ describe('ExtensionPromptDock', () => {
 
     const markup = renderToStaticMarkup(<ExtensionPromptDock sessionId="sess-1" />);
     expect(markup.match(/role="option"/g)?.length).toBe(2);
-    expect(markup).not.toContain('Add a note');
+    expect(markup).not.toContain('Type your own answer');
   });
 
   test('splits a multi-line title into a label and the full request text', () => {
@@ -205,6 +205,70 @@ describe('ExtensionPromptDock', () => {
     expect(markup).toContain('min="1"');
     expect(markup).toContain('max="10"');
     expect(markup).toContain('value="4"');
+  });
+
+  test('renders an Other option on select fields that allow one', () => {
+    const session = createTestSession('sess-1', '/repo');
+    session.extensionDialogs = [
+      {
+        requestId: 'req-form-other',
+        method: 'form',
+        title: 'Pick a database',
+        fields: [
+          { id: 'db', label: 'Database', type: 'select', options: ['postgres', 'mysql'], allowOther: true },
+          { id: 'env', label: 'Environment', type: 'select', options: ['dev', 'prod'] },
+        ],
+      },
+    ];
+    store.getState().reducer.bySession.set('sess-1', session);
+    store.getState().selectedSessionId = 'sess-1';
+
+    const markup = renderToStaticMarkup(<ExtensionPromptDock sessionId="sess-1" />);
+    expect(markup).toContain('Pick a database');
+    // Only the allowOther select offers the escape hatch; the closed one
+    // keeps its option list exactly as authored.
+    expect(markup.match(/Other…/g)?.length).toBe(1);
+    expect(markup).toContain('value="postgres"');
+  });
+
+  test('offers a written answer on choose dialogs that allow one', () => {
+    const session = createTestSession('sess-1', '/repo');
+    session.extensionDialogs = [
+      {
+        requestId: 'req-choose-note',
+        method: 'choose',
+        title: 'Ship it?',
+        choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }],
+        allowNote: true,
+      },
+    ];
+    store.getState().reducer.bySession.set('sess-1', session);
+    store.getState().selectedSessionId = 'sess-1';
+
+    const markup = renderToStaticMarkup(<ExtensionPromptDock sessionId="sess-1" />);
+    expect(markup).toContain('Type your own answer…');
+    expect(markup).toContain('>Yes<');
+  });
+
+  test('leads with the recommended choice and tags it', () => {
+    const session = createTestSession('sess-1', '/repo');
+    session.extensionDialogs = [
+      {
+        requestId: 'req-choose-rec',
+        method: 'choose',
+        title: 'Which header?',
+        choices: [
+          { id: 'a', label: 'A: Compact' },
+          { id: 'b', label: 'B: Tall', recommended: true },
+        ],
+      },
+    ];
+    store.getState().reducer.bySession.set('sess-1', session);
+    store.getState().selectedSessionId = 'sess-1';
+
+    const markup = renderToStaticMarkup(<ExtensionPromptDock sessionId="sess-1" />);
+    expect(markup).toContain('Recommended');
+    expect(markup.indexOf('B: Tall')).toBeLessThan(markup.indexOf('A: Compact'));
   });
 
   test('renders confirm dialog with Yes/No buttons', () => {

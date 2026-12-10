@@ -9,6 +9,8 @@ let modelPrefsAutoSaveStarts = 0;
 let modelPrefsAutoSaveStops = 0;
 let settingsResumeSyncStarts = 0;
 let settingsResumeSyncStops = 0;
+let settingsPeerSyncStarts = 0;
+let settingsPeerSyncStops = 0;
 
 mock.module('@/components/layout/MainLayout', () => ({ MainLayout: () => null }));
 mock.module('@/components/ui/sonner', () => ({ Toaster: () => null }));
@@ -45,6 +47,15 @@ mock.module('@/lib/persistence', () => ({
   syncDesktopSettings: () => new Promise<void>((resolve) => {
     resolveSettingsSync = resolve;
   }),
+  refreshDesktopSettings: () => Promise.resolve(),
+}));
+mock.module('@/lib/settingsPeerSync', () => ({
+  startSettingsPeerSync: () => {
+    settingsPeerSyncStarts += 1;
+    return () => {
+      settingsPeerSyncStops += 1;
+    };
+  },
 }));
 mock.module('@/lib/settingsResumeSync', () => ({
   startSettingsResumeSync: () => {
@@ -128,6 +139,8 @@ afterEach(async () => {
   modelPrefsAutoSaveStops = 0;
   settingsResumeSyncStarts = 0;
   settingsResumeSyncStops = 0;
+  settingsPeerSyncStarts = 0;
+  settingsPeerSyncStops = 0;
 });
 
 describe('App settings bootstrap', () => {
@@ -145,6 +158,9 @@ describe('App settings bootstrap', () => {
     expect(appearanceAutoSaveStarts).toBe(0);
     expect(modelPrefsAutoSaveStarts).toBe(0);
     expect(settingsResumeSyncStarts).toBe(0);
+    // The peer-sync listener is not an autosave: it subscribes at mount,
+    // without waiting for the boot sync.
+    expect(settingsPeerSyncStarts).toBe(1);
 
     await act(async () => {
       resolveSettingsSync?.();
@@ -160,5 +176,6 @@ describe('App settings bootstrap', () => {
     expect(appearanceAutoSaveStops).toBe(1);
     expect(modelPrefsAutoSaveStops).toBe(1);
     expect(settingsResumeSyncStops).toBe(1);
+    expect(settingsPeerSyncStops).toBe(1);
   });
 });

@@ -10,6 +10,7 @@ import { useMobileAppActions } from "@/apps/mobileAppContext";
 import { useDeviceInfo } from "@/lib/device";
 import { isDesktopLocalOriginActive, isDesktopShell } from "@/lib/desktop";
 import { isCapacitorApp } from "@/lib/platform";
+import { isVSCodeRuntime } from "@/lib/vscodeBootstrap";
 import { subscribeRuntimeEndpointChanged } from "@/lib/runtime-switch";
 import { isWindowsArm64 as isWindowsArm64Platform } from "@/lib/platform";
 import { Icon } from "@/components/icon/Icon";
@@ -88,6 +89,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }), []);
 
   const isDesktopApp = React.useMemo(() => isDesktopShell(), []);
+  const isVSCode = React.useMemo(() => isVSCodeRuntime(), []);
   const isDesktopLocalOrigin = React.useMemo(
     () => isDesktopShell() && isDesktopLocalOriginActive(),
     [runtimeEndpointEpoch],
@@ -120,8 +122,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const isCapacitor = React.useMemo(() => isCapacitorApp(), []);
   const runtimeCtx = React.useMemo(
-    () => buildRuntimeContext(isDesktopApp, isMobile, isCapacitor),
-    [isDesktopApp, isMobile, isCapacitor],
+    () => buildRuntimeContext(isDesktopApp, isMobile, isCapacitor, isVSCode),
+    [isDesktopApp, isMobile, isCapacitor, isVSCode],
   );
 
   const visiblePages = React.useMemo(() => {

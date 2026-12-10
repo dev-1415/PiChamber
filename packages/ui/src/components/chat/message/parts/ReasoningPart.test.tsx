@@ -411,7 +411,7 @@ describe('ReasoningTimelineBlock', () => {
     }
   });
 
-  test('live thinking starts collapsed with a streaming header preview', () => {
+  test('live thinking starts collapsed with a quiet title', () => {
     const markup = renderToStaticMarkup(
       <ReasoningPart
         part={{
@@ -429,12 +429,12 @@ describe('ReasoningTimelineBlock', () => {
     expect(markup).toContain('aria-label="Expand reasoning trace"');
     expect(markup).toContain('Thinking');
     // Collapsed live mounts no body, so neither the plain-text pane nor the
-    // markdown renderer is present; the header keeps the latest-line preview.
+    // markdown renderer is present; the header stays quiet while the text
+    // streams (the live text is there to open, not to scroll across).
     expect(markup).not.toContain('data-message-text-export-source');
     expect(markup).not.toContain('max-h-80');
     expect(markup).not.toContain('data-markdown-content');
-    expect(markup).toContain('This second line');
-    expect(markup).toContain('…');
+    expect(markup).not.toContain('This second line');
   });
 
   test('settled thinking stays collapsed after streaming completes', () => {
@@ -694,11 +694,11 @@ describe('ReasoningTimelineBlock', () => {
       />,
     );
 
-    // Collapsed live mounts no body; the header keeps the latest-line preview.
+    // Collapsed live mounts no body; the header stays quiet while streaming.
     expect(staticMarkup).toContain('aria-expanded="false"');
     expect(staticMarkup).toContain('aria-label="Expand reasoning trace"');
     expect(staticMarkup).not.toContain('data-message-text-export-source');
-    expect(staticMarkup).toContain('Line 50 of thinking.');
+    expect(staticMarkup).not.toContain('Line 50 of thinking.');
 
     // After the user expands, the live body stays bounded to the tail window.
     const dom = installDomStub();

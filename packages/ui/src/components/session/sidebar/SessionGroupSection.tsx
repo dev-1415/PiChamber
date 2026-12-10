@@ -5,6 +5,9 @@ import { DroppableFolderWrapper, SessionFolderDndScope } from './sessionFolderDn
 import type { SessionNode } from './types';
 import { isBranchDifferentFromLabel, normalizePath } from './utils';
 import { SidebarSessionLikeButton } from './sidebarRowChrome';
+import { MultiRunGroupRow } from './MultiRunGroupRow';
+import { useMultiRunStore } from '@/stores/multiRunLaunchStore';
+import type { PiMultiRunGroup } from '@/lib/pi/protocol';
 import { compareSessionsByLifecycleOrder, EMPTY_SESSION_ORDER_RANKS } from '@/sync/session-ordering';
 import {
   collectSubtreeContainingId,
@@ -67,6 +70,7 @@ function SessionGroupSectionBase(props: SessionGroupSectionProps): React.ReactNo
     dragHandleProps,
     compactBodyPadding = false,
   } = props;
+  const [expandedRunIds, setExpandedRunIds] = React.useState<ReadonlySet<string>>(new Set());
 
   const compareSessionNodes = React.useCallback(
     (a: SessionNode, b: SessionNode) => {
@@ -343,6 +347,31 @@ function SessionGroupSectionBase(props: SessionGroupSectionProps): React.ReactNo
     ? 'pr-7'
     : 'pr-2 group-hover/gh:pr-7 group-focus-within/gh:pr-7';
 
+  // Clubbed runs (OpenChamber parity): the run's lanes stand behind one
+  // sidebar row; the row opens the run overview. Plain computation (not hooks)
+  // because this component has early returns above; re-renders follow the
+  // session catalog, which every launch and fusion commits.
+  const multiRunGroups = useMultiRunStore.getState().groups;
+  const membershipBySession = new Map<string, { group: PiMultiRunGroup; role: 'run' | 'fusion' }>();
+  for (const runGroup of multiRunGroups) {
+    if (runGroup.members.length < 2) continue;
+    for (const member of runGroup.members) membershipBySession.set(member.sessionId, { group: runGroup, role: member.role });
+  }
+  const runCounts = new Map<string, { lanes: number; fusions: number }>();
+  for (const node of visibleSessions) {
+    const membership = membershipBySession.get(node.session.id);
+    if (!membership) continue;
+    const counts = runCounts.get(membership.group.id) ?? { lanes: 0, fusions: 0 };
+    if (membership.role === 'fusion') counts.fusions += 1;
+    else counts.lanes += 1;
+    runCounts.set(membership.group.id, counts);
+  }
+  const visibleRunGroups = [...runCounts.entries()].flatMap(([groupId, counts]) => {
+    const runGroup = multiRunGroups.find((entry) => entry.id === groupId);
+    return runGroup ? [{ group: runGroup, laneCount: counts.lanes, fusionCount: counts.fusions }] : [];
+  });
+  const nonRunVisibleSessions = visibleSessions.filter((node) => !membershipBySession.has(node.session.id));
+
   const body = (
     <SessionFolderDndScope
       scopeKey={folderScopes[0]?.scopeKey ?? folderScopeKey}
@@ -361,7 +390,36 @@ function SessionGroupSectionBase(props: SessionGroupSectionProps): React.ReactNo
       }}
     >
       {renderFolderItems()}
-      {visibleSessions.map((node) => (
+      {visibleRunGroups.map(({ group: run, laneCount, fusionCount }) => {
+        const expanded = expandedRunIds.has(run.id);
+        const memberIds = new Set(run.members.map((member) => member.sessionId));
+        const laneNodes = group.sessions.filter((node) => memberIds.has(node.session.id));
+        return (
+          <React.Fragment key={run.id}>
+            <MultiRunGroupRow
+              group={run}
+              laneCount={laneCount}
+              fusionCount={fusionCount}
+              expanded={expanded}
+              onToggleExpanded={() => setExpandedRunIds((current) => {
+                const next = new Set(current);
+                if (next.has(run.id)) next.delete(run.id);
+                else next.add(run.id);
+                return next;
+              })}
+            />
+            {expanded
+              ? laneNodes.map((node) => renderSessionNode(node, 1, group.directory, projectId, false, undefined, 'project', {
+                  subtreeContainsEditing,
+                  menuOpenSessionId,
+                  nodeStructureKey: resolveNodeStructureKey(node),
+                  childRenderExtrasFor,
+                }))
+              : null}
+          </React.Fragment>
+        );
+      })}
+      {nonRunVisibleSessions.map((node) => (
           <React.Fragment key={node.session.id}>
             {renderSessionNode(node, 0, group.directory, projectId, false, undefined, 'project', {
               subtreeContainsEditing,
