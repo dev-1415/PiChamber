@@ -8,6 +8,8 @@ interface UseStreamingTextThrottleInput {
     allowTextReplacement?: boolean;
 }
 
+const DEFAULT_STREAMING_TEXT_THROTTLE_MS = 100;
+
 export const getStreamingThrottleText = (
     current: string,
     next: string,
@@ -17,36 +19,107 @@ export const getStreamingThrottleText = (
     return isStreaming && !allowTextReplacement && current.length > next.length ? current : next;
 };
 
+const computeStreamingThrottleDelay = (lastEmitAt: number, now: number, throttleMs: number): number => {
+    const elapsed = now - lastEmitAt;
+    return Math.max(0, throttleMs - elapsed);
+};
+
+interface StreamingThrottleState {
+    timer: ReturnType<typeof setTimeout> | null;
+    pendingText: string;
+    lastEmitAt: number;
+}
+
+const clearTimer = (state: StreamingThrottleState): void => {
+    if (!state.timer) {
+        return;
+    }
+    clearTimeout(state.timer);
+    state.timer = null;
+};
+
 /**
- * Display the latest cadence-batched stream text.
- *
- * Token deltas already flush once per animation frame in `PiStreamCadence`.
- * Interpolating characters with another rAF loop here re-parsed markdown
- * several extra times per burst. Snap to the store text (with a monotonic
- * append guard so a shorter replacement cannot stutter) and let the
- * incremental markdown splitter own per-chunk work.
+ * Emit stream text in calm cadence batches (OpenChamber parity): deltas keep
+ * arriving per animation frame, but the displayed text only advances once per
+ * `throttleMs` window, with a monotonic append guard so a shorter replacement
+ * cannot stutter. Settled text always shows verbatim.
  */
 export const useStreamingTextThrottle = ({
     text,
     isStreaming,
+    throttleMs = DEFAULT_STREAMING_TEXT_THROTTLE_MS,
     identityKey,
     allowTextReplacement = false,
 }: UseStreamingTextThrottleInput): string => {
-    const identityRef = React.useRef(identityKey);
-    const displayedRef = React.useRef(text);
+    const [throttledText, setThrottledText] = React.useState(text);
+    const latestTextRef = React.useRef(text);
+    const throttledTextRef = React.useRef(throttledText);
 
-    if (identityRef.current !== identityKey) {
-        identityRef.current = identityKey;
-        displayedRef.current = text;
-        return text;
-    }
+    const stateRef = React.useRef<StreamingThrottleState>({
+        timer: null,
+        pendingText: text,
+        lastEmitAt: 0,
+    });
 
-    if (!isStreaming) {
-        displayedRef.current = text;
-        return text;
-    }
+    React.useEffect(() => {
+        latestTextRef.current = text;
+    }, [text]);
 
-    const next = getStreamingThrottleText(displayedRef.current, text, true, allowTextReplacement);
-    displayedRef.current = next;
-    return next;
+    React.useEffect(() => {
+        throttledTextRef.current = throttledText;
+    }, [throttledText]);
+
+    React.useEffect(() => {
+        const state = stateRef.current;
+        clearTimer(state);
+        state.pendingText = latestTextRef.current;
+        state.lastEmitAt = 0;
+        setThrottledText(latestTextRef.current);
+    }, [identityKey]);
+
+    React.useEffect(() => {
+        const state = stateRef.current;
+        state.pendingText = text;
+        const currentThrottled = throttledTextRef.current;
+        const stableText = getStreamingThrottleText(currentThrottled, text, isStreaming, allowTextReplacement);
+
+        if (!isStreaming) {
+            clearTimer(state);
+            state.lastEmitAt = Date.now();
+            setThrottledText(stableText);
+            return;
+        }
+
+        const now = Date.now();
+        const remaining = computeStreamingThrottleDelay(state.lastEmitAt, now, throttleMs);
+
+        if (remaining <= 0) {
+            clearTimer(state);
+            state.lastEmitAt = now;
+            setThrottledText(stableText);
+            return;
+        }
+
+        clearTimer(state);
+        state.timer = setTimeout(() => {
+            state.timer = null;
+            state.lastEmitAt = Date.now();
+            setThrottledText((prev) => {
+                return getStreamingThrottleText(prev, state.pendingText, isStreaming, allowTextReplacement);
+            });
+        }, remaining);
+
+        return () => {
+            clearTimer(state);
+        };
+    }, [allowTextReplacement, isStreaming, text, throttleMs]);
+
+    React.useEffect(() => {
+        const state = stateRef.current;
+        return () => {
+            clearTimer(state);
+        };
+    }, []);
+
+    return throttledText;
 };

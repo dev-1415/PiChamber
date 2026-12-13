@@ -68,6 +68,7 @@ type Props = {
   homeDirectory: string | null;
   collapsedProjects: Set<string>;
   hideDirectoryControls: boolean;
+  hideAddFolder?: boolean;
   projectRepoStatus: Map<string, boolean | null>;
   mobileVariant: boolean;
   alwaysShowActions: boolean;
@@ -327,6 +328,7 @@ function SidebarProjectsListComponent(props: Props): React.ReactNode {
           hasSessionSearchQuery={props.hasSessionSearchQuery}
           activeProjectId={props.activeProjectId}
           hideDirectoryControls={props.hideDirectoryControls}
+          hideAddFolder={props.hideAddFolder}
           mobileVariant={props.mobileVariant}
           alwaysShowActions={props.alwaysShowActions}
           isInlineEditing={props.isInlineEditing}

@@ -90,6 +90,36 @@ describe("createPiEventStream", () => {
     handle.dispose()
   })
 
+  test("routes named server event frames to server event subscribers, not the session reducer", async () => {
+    const encoder = new TextEncoder()
+    runtimeFetch.mockResolvedValueOnce(new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode(
+          `event: heartbeat\ndata: {}\n\n` +
+          `event: settings-changed\ndata: ${JSON.stringify({ changedKeys: ["chatFontSize"] })}\n\n` +
+          `data: ${JSON.stringify(event(8))}\n\n`,
+        ))
+      },
+    }), { status: 200, headers: { "content-type": "text/event-stream" } }))
+
+    const { subscribePiServerEvents } = await import("./serverEvents")
+    const serverEvents: Array<{ name: string; payload: unknown }> = []
+    const unsubscribe = subscribePiServerEvents((serverEvent) => serverEvents.push(serverEvent))
+    try {
+      const received: number[] = []
+      const { createPiEventStream } = await import("./transport")
+      const handle = createPiEventStream({ onEvent: (frame) => received.push(frame.sequence) })
+      await flush()
+      // The heartbeat and the session frame keep their existing meaning;
+      // only the named frame leaves the session protocol.
+      expect(serverEvents).toEqual([{ name: "settings-changed", payload: { changedKeys: ["chatFontSize"] } }])
+      expect(received).toEqual([8])
+      handle.dispose()
+    } finally {
+      unsubscribe()
+    }
+  })
+
   test("fresh browser SSE joins at its hydrated cursor and reconnects from the last accepted event", async () => {
     const encoder = new TextEncoder()
     const controllers: ReadableStreamDefaultController<Uint8Array>[] = []

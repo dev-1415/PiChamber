@@ -17,6 +17,7 @@ import { useRouter } from '@/hooks/useRouter';
 import type { RuntimeAPIs } from '@/lib/api/types';
 import { syncDesktopSettings } from '@/lib/persistence';
 import { startSettingsResumeSync } from '@/lib/settingsResumeSync';
+import { startSettingsPeerSync } from '@/lib/settingsPeerSync';
 import { startAppearanceAutoSave } from '@/lib/appearanceAutoSave';
 import { startModelPrefsAutoSave } from '@/lib/modelPrefsAutoSave';
 import { subscribeRuntimeEndpointChanged } from '@/lib/runtime-switch';
@@ -59,6 +60,12 @@ function App({ apis }: { apis?: RuntimeAPIs }) {
       setRuntimeEndpointEpoch((epoch) => epoch + 1);
     });
   }, []);
+
+  // Peer settings saves arrive on the event stream (OpenChamber parity):
+  // re-read shared settings immediately instead of at the next poll. The
+  // subscription outlives endpoint epochs; the refresh captures the
+  // current runtime when it runs.
+  React.useEffect(() => startSettingsPeerSync(), []);
 
   // This effect runs after the authenticated App is mounted. On a real host
   // switch, an auth failure unmounts App before this reruns, so settings are

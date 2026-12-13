@@ -111,6 +111,23 @@ bun run mobile:sim:run
 Use the simulator helpers in the `serve-sim` skill for headless iOS work. The
 mobile package README contains Android device commands and platform setup.
 
+### VS Code
+
+```bash
+bun run vscode:build
+bun run vscode:type-check
+bun run test:vscode
+bun run vscode:package
+```
+
+`vscode:build` bundles the extension host (esbuild) and the webview UI (Vite)
+into `packages/vscode/dist`; `vscode:package` writes a `.vsix` you install with
+`code --install-extension`. The extension runs a managed `@pi-chamber/web`
+server as a child process and proxies the webview to it over loopback. See
+[`packages/vscode/README.md`](./packages/vscode/README.md) for settings,
+requirements, and troubleshooting, and `packages/vscode/DOCUMENTATION.md` for
+the module map.
+
 ### Documentation
 
 The source of truth for public docs is
@@ -135,9 +152,9 @@ bun run test
 bun run build
 ```
 
-`bun run test` runs the web, UI, and Electron unit suites. Mobile has package
-scoped type-check and lint scripts, while native builds are validated through
-the mobile workflows or platform tools.
+`bun run test` runs the web, UI, Electron, and VS Code unit suites. Mobile has
+package scoped type-check and lint scripts, while native builds are validated
+through the mobile workflows or platform tools.
 
 Pull request checks run these four commands as parallel jobs, alongside the
 runtime smoke matrix. A new push cancels the run for the previous commit, and

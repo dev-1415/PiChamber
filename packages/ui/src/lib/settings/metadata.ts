@@ -35,6 +35,8 @@ export interface SettingsRuntimeContext {
   isMobile: boolean;
   /** Native Capacitor shell (iOS/Android app); absent/false elsewhere. */
   isCapacitor?: boolean;
+  /** VS Code webview runtime; absent/false elsewhere. */
+  isVSCode?: boolean;
 }
 
 export interface SettingsPageMeta {
@@ -185,7 +187,9 @@ export const SETTINGS_PAGE_METADATA: readonly SettingsPageMeta[] = [
     keywords: ['prompt template', 'prompt templates', 'slash command', 'slash commands'],
   },
 
-  { slug: 'notifications', title: 'Notifications', group: 'general', kind: 'single', keywords: ['alerts', 'native', 'summary', 'summarization'], },
+  // The VS Code webview has no notification bridge (the extension does not
+  // forward them), so the page's controls cannot take effect there.
+  { slug: 'notifications', title: 'Notifications', group: 'general', kind: 'single', keywords: ['alerts', 'native', 'summary', 'summarization'], isAvailable: (ctx) => ctx.isVSCode !== true, },
   { slug: 'tunnel', title: 'External tunnel', group: 'projects', kind: 'single', keywords: ['tunnel', 'external', 'cloudflare', 'qr', 'remote', 'mobile', 'share'], isAvailable: () => false, },
   { slug: 'about', title: 'About', group: 'general', kind: 'single', keywords: ['about', 'version', 'updates', 'release', 'changelog', 'pi', 'pichamber', 'open source'] },
 ] as const;

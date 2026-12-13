@@ -292,7 +292,7 @@ const getToolShortDescription = (activity: TurnActivityPart): string | null => {
     }
 
     // For web search tools, show query
-    if (toolName === 'websearch' || toolName === 'web-search' || toolName === 'search_web' || toolName === 'codesearch' || toolName === 'perplexity') {
+    if (toolName === 'websearch' || toolName === 'web-search' || toolName === 'search_web' || toolName === 'web_search' || toolName === 'codesearch' || toolName === 'perplexity') {
         const query = input?.query;
         if (typeof query === 'string' && query.trim().length > 0) {
             return query.length > 50 ? query.slice(0, 50) + '...' : query;
@@ -438,7 +438,6 @@ const StaticToolRowInner: React.FC<StaticToolRowProps> = ({ toolName, activity, 
                 minDurationMs={1000}
                 className={cn(TOOL_ROW_TITLE_CLASS, 'inline-flex items-center flex-shrink-0')}
                 style={TOOL_NORMAL_TITLE_STYLE}
-                title={displayName}
             >
                 {displayName}
             </MinDurationShineText>

@@ -28,6 +28,7 @@ read. Skill loading is a required part of the task, not optional guidance.
 - `packages/web`: web surfaces, PiChamber server, Pi session-daemon lifecycle, and CLI.
 - `packages/electron`: native desktop shell and privileged Electron boundary.
 - `packages/mobile`: Capacitor iOS/Android shell; bundles the mobile web surface and connects to an existing PiChamber server.
+- `packages/vscode`: VS Code extension host; bundles the shared UI into an activity-bar webview, manages a local server process, and proxies webview traffic to it over loopback.
 - `packages/docs`: product documentation; not a Bun workspace.
 
 Shared UI calls Pi through `/api/pi/*` using `runtimeFetch` and shared browser/realtime transport helpers. Runtime-specific PiChamber capabilities use `RuntimeAPIs`.

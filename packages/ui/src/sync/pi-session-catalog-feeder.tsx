@@ -41,9 +41,13 @@ const collectProjectDirectories = (): string[] => {
   // Global sessions (cwd ~, i.e. the user's home directory) must be
   // discoverable after a reload even though home is not a project root.
   // Fetching the home directory once keeps the catalog's global bucket warm.
+  // The focused directory joins the same way: the VS Code webview seeds the
+  // workspace as the boot directory without registering it as a project, and
+  // without it the sidebar's catalog stays empty there.
   try {
     const homeCandidates: Array<string | null | undefined> = [
       useDirectoryStore.getState().homeDirectory,
+      useDirectoryStore.getState().currentDirectory,
       getDeferredSafeStorage().getItem('homeDirectory'),
       // Only the desktop app's built-in server shares the app's own home.
       typeof window !== 'undefined' && isDesktopLocalOriginActive()

@@ -5,6 +5,11 @@ import { Sidebar } from './Sidebar';
 import { TitlebarLeftControls } from './TitlebarLeftControls';
 import { ContextPanel } from './ContextPanel';
 import { ContextPanelRail } from './ContextPanelRail';
+import { VSCodeSessionsSurface } from './VSCodeSessionsSurface';
+import { VSCodeWorkStatusPanel } from './VSCodeWorkStatusPanel';
+import { useVSCodeSessionsViewStore } from './vscodeSessionsViewStore';
+import { isVSCodeRuntime } from '@/lib/vscodeBootstrap';
+import { refreshDesktopSettings } from '@/lib/persistence';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { CommandPalette } from '../ui/CommandPalette';
 import { HelpDialog } from '../ui/HelpDialog';
@@ -39,6 +44,42 @@ const SettingsWindow = lazyWithChunkRecovery(() => import('@/components/views/Se
 
 export const MainLayout: React.FC = () => {
     const isSidebarOpen = useUIStore((state) => state.isSidebarOpen);
+    const vscodeSessionsViewOpen = useVSCodeSessionsViewStore((state) => state.open);
+    const setVSCodeSessionsViewOpen = useVSCodeSessionsViewStore((state) => state.setOpen);
+    const newSessionDraftOpen = useSessionUIStore((state) => state.newSessionDraft?.open === true);
+    // Opening a new session draft navigates to the chat: the full-surface
+    // sessions view steps aside instead of swallowing the draft. The check
+    // fires on the transition only, so reopening the surface while a draft
+    // is still open is not immediately undone.
+    const previousNewSessionDraftOpenRef = React.useRef(newSessionDraftOpen);
+    React.useEffect(() => {
+      const wasOpen = previousNewSessionDraftOpenRef.current;
+      previousNewSessionDraftOpenRef.current = newSessionDraftOpen;
+      if (wasOpen === newSessionDraftOpen) return;
+      if (newSessionDraftOpen && isVSCodeRuntime() && vscodeSessionsViewOpen) {
+        setVSCodeSessionsViewOpen(false);
+      }
+    }, [newSessionDraftOpen, setVSCodeSessionsViewOpen, vscodeSessionsViewOpen]);
+    // Backstop for the peer-sync push (settingsPeerSync): the VS Code
+    // settings panel is its own webview, and this client re-reads the
+    // shared document when it becomes visible or focused again — forced,
+    // because a peer's save could have landed while this surface was
+    // hidden and the min-interval guard would otherwise skip the read —
+    // plus a slow interval for the case where panel switches fire neither
+    // event.
+    React.useEffect(() => {
+      const refresh = () => {
+        if (document.visibilityState === 'visible') void refreshDesktopSettings({ force: true });
+      };
+      const timer = window.setInterval(refresh, 3_000);
+      document.addEventListener('visibilitychange', refresh);
+      window.addEventListener('focus', refresh);
+      return () => {
+        window.clearInterval(timer);
+        document.removeEventListener('visibilitychange', refresh);
+        window.removeEventListener('focus', refresh);
+      };
+    }, []);
     const activeMainTab = useUIStore((state) => state.activeMainTab);
     const setIsMobile = useUIStore((state) => state.setIsMobile);
     const isSessionSwitcherOpen = useUIStore((state) => state.isSessionSwitcherOpen);
@@ -506,19 +547,34 @@ export const MainLayout: React.FC = () => {
             ) : (
                 <>
                     {/* Persistent top-left window chrome; the collapsed-sidebar
-                        toggle also lives here so it stays reachable. */}
-                    <TitlebarLeftControls />
-                    {/* Desktop: full-height Sidebar beside [Header above (chat | RightSidebar)] */}
+                        toggle also lives here so it stays reachable. The VS Code
+                        webview hides it: its sessions toggle lives in the header
+                        (OpenChamber parity) and there is no window chrome. */}
+                    {!isVSCodeRuntime() && <TitlebarLeftControls />}
+                    {/* Desktop: full-height Sidebar beside [Header above (chat | RightSidebar)].
+                        The VS Code webview never renders the sliding Sidebar — its header
+                        back arrow opens the full-surface sessions view instead (OpenChamber
+                        parity), which replaces the row while the chat column stays mounted
+                        behind it (hidden, like OpenChamber's narrow-mode toggle). */}
                     <div className="flex flex-1 overflow-hidden" data-page-scroll-lock="true">
-                        <Sidebar
-                            isOpen={isSidebarOpen}
-                            isMobile={isMobile}
-                        >
-                            <SessionSidebar isVisible={isSidebarOpen} />
-                        </Sidebar>
-                        <div className="relative flex flex-1 min-w-0 flex-col overflow-hidden bg-background" data-page-scroll-lock="true">
+                        {!isVSCodeRuntime() && (
+                            <Sidebar
+                                isOpen={isSidebarOpen}
+                                isMobile={isMobile}
+                            >
+                                <SessionSidebar isVisible={isSidebarOpen} />
+                            </Sidebar>
+                        )}
+                        {isVSCodeRuntime() && vscodeSessionsViewOpen ? <VSCodeSessionsSurface /> : null}
+                        <div className={cn(
+                            'relative flex flex-1 min-w-0 flex-col overflow-hidden bg-background',
+                            isVSCodeRuntime() && vscodeSessionsViewOpen && 'hidden',
+                        )} data-page-scroll-lock="true">
                             <Header />
                             <div className="relative flex flex-1 min-h-0 overflow-hidden bg-background" data-page-scroll-lock="true">
+                                {/* VS Code work-status overlay, anchored to the
+                                    chat area (OpenChamber's floating-card form). */}
+                                {isVSCodeRuntime() ? <VSCodeWorkStatusPanel /> : null}
                                 <div className="relative flex flex-1 min-w-0 flex-col overflow-hidden border-t border-border bg-background" data-page-scroll-lock="true">
                                     <div className="flex flex-1 min-h-0 overflow-hidden" data-page-scroll-lock="true">
                                         {/* Holds the chat and the context panel together. */}
@@ -538,9 +594,11 @@ export const MainLayout: React.FC = () => {
                                         </div>
                                     </div>
                                 </div>
-                                <div className="border-t border-border" data-page-scroll-lock="true">
-                                    <ErrorBoundary><ContextPanelRail /></ErrorBoundary>
-                                </div>
+                                {!isVSCodeRuntime() && (
+                                    <div className="border-t border-border" data-page-scroll-lock="true">
+                                        <ErrorBoundary><ContextPanelRail /></ErrorBoundary>
+                                    </div>
+                                )}
                             </div>
                         </div>
                     </div>

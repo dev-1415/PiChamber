@@ -1,0 +1,57 @@
+{
+  "name": "@pi-chamber/plugin-websearch",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Lets the agent search the web with any model.",
+  "license": "MIT",
+  "keywords": ["pi-package", "pichamber", "web", "search", "web-search", "websearch", "tavily", "exa", "firecrawl", "parallel", "tinyfish"],
+  "pi": {
+    "extensions": ["./extension.js"]
+  },
+  "pichamber": {
+    "apiVersion": 1,
+    "id": "websearch",
+    "name": "Web Search",
+    "description": "Searches the web through search providers (Tavily, Exa, Firecrawl, Parallel, TinyFish) with any model; Tavily and TinyFish also run without a key. Asks once per session before the first search.",
+    "icon": "search",
+    "defaultEnabled": false,
+    "replaceable": true,
+    "state": {
+      "on": {
+        "type": "boolean",
+        "scope": "global",
+        "default": true,
+        "label": "Web search in this session"
+      },
+      "provider": {
+        "type": "enum",
+        "scope": "global",
+        "default": "random",
+        "label": "Search provider",
+        "description": "Random picks among the available providers and keeps one per session until it rate-limits. A named provider always searches through it; keyed providers need their environment variable.",
+        "options": [
+          { "value": "random", "label": "Random" },
+          { "value": "tavily", "label": "Tavily" },
+          { "value": "exa", "label": "Exa" },
+          { "value": "firecrawl", "label": "Firecrawl" },
+          { "value": "parallel", "label": "Parallel" },
+          { "value": "tinyfish", "label": "TinyFish" }
+        ]
+      }
+    },
+    "contributes": {
+      "controls": [
+        {
+          "id": "websearch",
+          "kind": "toggle",
+          "state": "on",
+          "label": "Web search",
+          "icon": "search",
+          "description": "Let the agent search the web"
+        }
+      ],
+      "settings": ["provider"]
+    }
+  }
+}

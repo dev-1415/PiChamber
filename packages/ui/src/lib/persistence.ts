@@ -572,14 +572,19 @@ export const syncDesktopSettings = (): Promise<void> => runSettingsSync('load');
  * Never reverts local edits: it does not start while a write is pending or in
  * flight, and it drops its result when a local write was made meanwhile. A
  * failed GET changes nothing.
+ *
+ * `force` skips the minimum-interval cache guard: callers that were told about
+ * a concrete change (the settings-changed broadcast, a focus return) should
+ * see it immediately instead of waiting for the next scheduled poll.
  */
-export const refreshDesktopSettings = async (): Promise<void> => {
+export const refreshDesktopSettings = async (options: { force?: boolean } = {}): Promise<void> => {
   if (typeof window === 'undefined') {
     return;
   }
   if (_pendingSettingsChanges !== null || _settingsFlushesInFlight > 0) return;
   const context = captureSettingsRuntimeContext();
   if (
+    !options.force &&
     _settingsCache &&
     isSameSettingsRuntimeContext(_settingsCache.context, context) &&
     Date.now() - _settingsCache.at < SETTINGS_REFRESH_MIN_INTERVAL_MS
@@ -640,6 +645,28 @@ const awaitInitialSettingsForFlush = async (
 };
 
 // Coalesce rapid updateDesktopSettings calls into a single PUT
+/**
+ * The VS Code settings panel is its own webview; after a successful save,
+ * notify the extension host so it can tell the chat webview to re-read now.
+ * Best effort — the chat client's poll remains the fallback.
+ */
+const broadcastSettingsChangeToHost = (): void => {
+  if (typeof window === 'undefined') return;
+  const panelType = (window as unknown as {
+    __PICHAMBER_VSCODE__?: { panelType?: string };
+  }).__PICHAMBER_VSCODE__?.panelType;
+  if (panelType !== 'settings') return;
+  try {
+    const api = (window as unknown as {
+      acquireVsCodeApi?: () => { postMessage(message: unknown): void };
+    }).acquireVsCodeApi?.();
+    api?.postMessage({ type: 'pichamber.command', command: 'settingsChanged' });
+    console.info('[settings] change broadcast to host');
+  } catch {
+    // Best-effort notification; polling covers the rest.
+  }
+};
+
 async function _flushSettingsUpdate(
   options: { skipInitialLoadGate?: boolean } = {}
 ): Promise<void> {
@@ -728,6 +755,7 @@ async function _runSettingsFlush(
           dispatchSettingsSynced(updated);
         }
         dispatchSettingsSaveState(updated ? 'saved' : 'error');
+        if (updated) broadcastSettingsChangeToHost();
         return;
       } catch (error) {
         if (!isSettingsRuntimeContextCurrent(context)) return;
@@ -775,6 +803,7 @@ async function _runSettingsFlush(
         applyDesktopUiPreferences(updated);
         dispatchSettingsSynced(updated);
         dispatchSettingsSaveState('saved');
+        broadcastSettingsChangeToHost();
       } else {
         // The write succeeded (HTTP 200) but the body is missing: merge the
         // acknowledged patch and force a refetch, matching the

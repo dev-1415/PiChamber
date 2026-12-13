@@ -84,6 +84,13 @@ export type SessionUIState = {
   error: string | null;
   webUICreatedSessions: Set<string>;
   sessionAbortFlags: Map<string, { timestamp: number; acknowledged: boolean }>;
+  /**
+   * Per-session "auto-accept extension confirm prompts" (the composer shield,
+   * OpenChamber parity mapped onto Pi's extension dialogs). Drafts carry the
+   * same choice until the session exists; creation seeds it here. Off unless
+   * the user turns the shield on.
+   */
+  sessionPermissionAutoAccept: Record<string, boolean>;
   /** The draft whose first send is in flight. Other drafts and existing sessions remain interactive. */
   sendingNewSessionDraftId: string | null;
   setSendingNewSessionDraftId: (draftId: string | null) => void;
@@ -109,6 +116,7 @@ export type SessionUIState = {
   }) => void;
   setDraftPreserveDirectoryOverride: (value: boolean) => void;
   setDraftPermissionAutoAcceptEnabled: (enabled: boolean) => void;
+  setSessionPermissionAutoAcceptEnabled: (sessionId: string, enabled: boolean) => void;
   acknowledgeSessionAbort: (sessionId: string) => void;
   clearAbortPrompt: () => void;
   armAbortPrompt: (durationMs?: number) => number | null;

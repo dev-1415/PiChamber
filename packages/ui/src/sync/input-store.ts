@@ -1,7 +1,8 @@
 /**
- * Input Store — pending input text, synthetic parts, and attached files.
- * Attachment preparation and upload live here so every composer ingress follows
- * the same lifecycle and runtime-generation checks.
+ * Input Store — pending input text, synthetic parts, attached files, and the
+ * VS Code host's active-editor snapshot. Attachment preparation and upload
+ * live here so every composer ingress follows the same lifecycle and
+ * runtime-generation checks.
  */
 
 import { create } from "zustand"
@@ -315,6 +316,41 @@ export const shouldApplySentDraftClear = (
   return currentText === signal.text;
 };
 
+/**
+ * The active editor file reported by the VS Code extension host (chat
+ * webview only; `null` on every other runtime). Mirrors the extension's
+ * broadcast payload — see `packages/vscode/src/activeEditorFileBroadcast.ts`.
+ */
+export type VSCodeActiveEditorSelection = {
+  /** 1-based inclusive lines. */
+  startLine: number
+  endLine: number
+  text: string
+}
+
+export type VSCodeActiveEditorFile = {
+  filePath: string
+  fileName: string
+  relativePath: string
+  fileSize: number | null
+  selection: VSCodeActiveEditorSelection | null
+}
+
+const isSameVSCodeActiveEditorFile = (
+  a: VSCodeActiveEditorFile | null,
+  b: VSCodeActiveEditorFile | null,
+): boolean => {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.filePath === b.filePath
+    && a.fileName === b.fileName
+    && a.relativePath === b.relativePath
+    && a.fileSize === b.fileSize
+    && a.selection?.startLine === b.selection?.startLine
+    && a.selection?.endLine === b.selection?.endLine
+    && a.selection?.text === b.selection?.text
+}
+
 export type InputState = {
   pendingInputText: string | null
   pendingInputMode: "replace" | "append" | "append-inline"
@@ -333,6 +369,11 @@ export type InputState = {
   stashedAttachmentsByDraft: Record<string, AttachedFile[]>
   /** Draft identity that currently owns `attachedFiles`; survives composer remounts. */
   activeAttachmentsDraftKey: string | null
+  /**
+   * The VS Code host's active editor file (extension broadcast); drives the
+   * composer's suggestion chip. `null` outside the VS Code webview.
+   */
+  activeEditorFile: VSCodeActiveEditorFile | null
 
   setPendingInputText: (text: string | null, mode?: "replace" | "append" | "append-inline") => void
   consumePendingInputText: () => { text: string; mode: "replace" | "append" | "append-inline" } | null
@@ -379,6 +420,8 @@ export type InputState = {
   activateAttachmentsDraft: (nextKey: string) => void
   setAttachedFiles: (files: AttachedFile[]) => void
   clearAttachedFiles: () => void
+  /** VS Code host broadcast: the active editor file (deduped, null clears). */
+  setActiveEditorFile: (file: VSCodeActiveEditorFile | null) => void
   addRestoredAttachment: (file: { url: string; mimeType: string; filename: string }) => void
 }
 
@@ -392,6 +435,7 @@ export const useInputStore = create<InputState>()((set, get) => ({
   attachedFiles: [],
   stashedAttachmentsByDraft: {},
   activeAttachmentsDraftKey: null,
+  activeEditorFile: null,
   sentDraftClear: null,
 
   setPendingInputText: (text, mode = "replace") => set({ pendingInputText: text, pendingInputMode: mode }),
@@ -703,6 +747,13 @@ export const useInputStore = create<InputState>()((set, get) => ({
     attachmentReadGeneration += 1
     cancelFiles(get().attachedFiles, true)
     set({ attachedFiles: [] })
+  },
+
+  setActiveEditorFile: (file) => {
+    // The extension already dedupes snapshots; this guard keeps identical
+    // rebroadcasts (mount handshake, re-render) from churning subscribers.
+    if (isSameVSCodeActiveEditorFile(get().activeEditorFile, file)) return
+    set({ activeEditorFile: file })
   },
 
   addRestoredAttachment: ({ url, mimeType, filename }) => {

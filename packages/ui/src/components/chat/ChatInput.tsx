@@ -10,6 +10,7 @@ import {
 } from "@/stores/messageQueueStore";
 import { isQueuedSendUnconfirmedError } from "@/stores/queuedSendReceipt";
 import { useSessionUIStore } from "@/sync/session-ui-store";
+import { selectPermissionAutoAcceptEnabled } from "@/sync/session-ui-store";
 import type { SendMessageOptions } from "@/sync/session-ui-types";
 import { isNewSessionDraftSendPending } from "@/sync/session-ui-draft-helpers";
 import { usePiSessionSnapshot } from "@/sync/pi-session-context";
@@ -55,6 +56,7 @@ import {
   type ChatDraftSnapshot,
 } from "@/lib/chatDraftPersistence";
 import { AttachedFilesList } from "./FileAttachment";
+import { VSCodeActiveEditorSuggestion } from "./VSCodeActiveEditorSuggestion";
 import { lazyWithChunkRecovery } from "@/lib/chunkLoadRecovery";
 import type { ToolPopupContent } from "./message/types";
 import { QueuedMessageChips } from "./QueuedMessageChips";
@@ -81,6 +83,7 @@ import { useThemeSystem } from "@/contexts/useThemeSystem";
 import { Icon } from "@/components/icon/Icon";
 import { Button } from "@/components/ui/button";
 import { DraftPresetChips } from "./DraftPresetChips";
+import { getVSCodeBootstrapWorkspaceFolder, isVSCodeRuntime } from "@/lib/vscodeBootstrap";
 import { useChatSearchDirectory } from "@/hooks/useChatSearchDirectory";
 import { useGitStore, useIsGitRepo } from "@/stores/useGitStore";
 import { useDirectoryStore } from "@/stores/useDirectoryStore";
@@ -163,6 +166,7 @@ import { DraftBranchCheckoutDialog } from "./composer/ui/DraftBranchCheckoutDial
 import { ComposerAutocompletePopups } from "./composer/ui/ComposerAutocompletePopups";
 import { useExtensionOverlayDims } from "./extension/custom/useOverlayDims";
 import { ComposerFooter } from "./composer/ui/ComposerFooter";
+import { PermissionAutoAcceptButton } from "./composer/ui/PermissionAutoAcceptButton";
 import { ComposerPluginToggles } from "./composer/ui/ComposerPluginToggles";
 import type { ComposerTarget } from "@/plugins/sessionStore";
 import { useDraftComposerControls, useDraftRuntime } from "@/plugins/useDraftRuntime";
@@ -346,6 +350,22 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
     ),
   ).current;
   const currentSessionId = useSessionUIStore((s) => s.currentSessionId);
+  // Permission shield (OpenChamber parity): the draft's own choice while a
+  // draft is open, the session's flag otherwise.
+  const permissionAutoAcceptEnabled = useSessionUIStore((s) =>
+    selectPermissionAutoAcceptEnabled(s, s.currentSessionId),
+  );
+  const togglePermissionAutoAccept = React.useCallback(() => {
+    const state = useSessionUIStore.getState();
+    if (state.newSessionDraft?.open) {
+      state.setDraftPermissionAutoAcceptEnabled(state.newSessionDraft.permissionAutoAcceptEnabled !== true);
+    } else if (state.currentSessionId) {
+      state.setSessionPermissionAutoAcceptEnabled(
+        state.currentSessionId,
+        state.sessionPermissionAutoAccept[state.currentSessionId] !== true,
+      );
+    }
+  }, []);
   // A capturing custom() overlay dims the pane and owns the keyboard; a
   // menu left open from before (a half-typed "/") must not float over it.
   const overlayDims = useExtensionOverlayDims(currentSessionId);
@@ -749,8 +769,11 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
   );
   const isInlineComposer =
     !isMobile && !isComposerExpanded && !isDesktopStackedComposer;
-  const chatInputRadius =
-    isMobile || isDesktopStackedComposer ? "1.5rem" : "9999px";
+  const chatInputRadius = isMobile
+    ? "calc(1.25rem * var(--oc-corners, 1))"
+    : isDesktopStackedComposer
+      ? "var(--radius-xl)"
+      : "9999px";
   const useCompactChatPlaceholder = isMobile || isNarrowComposer;
 
   React.useEffect(() => {
@@ -2473,8 +2496,15 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
 
   const footerGapClass = "gap-x-1.5 gap-y-0";
   const composerStatusExtrasEnabled = true;
+  // OpenChamber parity in the VS Code webview: with an injected workspace
+  // folder the composer target row ("Don't work in a folder") contradicts
+  // the implicit workspace — hide it and let drafts follow the seeded
+  // directory. Without a workspace folder the row stays: it is the only
+  // in-composer folder choice.
+  const vscodeWorkspaceFolderKnown =
+    isVSCodeRuntime() && getVSCodeBootstrapWorkspaceFolder() !== null;
   const showDraftTargetSelectors =
-    (newSessionDraftOpen || Boolean(currentSessionId)) && !isMiniChatSurface;
+    (newSessionDraftOpen || Boolean(currentSessionId)) && !isMiniChatSurface && !vscodeWorkspaceFolderKnown;
 
   // Which project and directory a new session will target.
   const {
@@ -2715,8 +2745,10 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
                   isDesktopStackedComposer &&
                     !isComposerExpanded &&
                     "min-h-[6rem]",
-                  // No border: the fill and shadow set it off from the page.
-                  "shadow-[0_0_0_1px_rgb(0_0_0_/_0.03),0_6px_20px_-6px_rgb(0_0_0_/_0.16)]",
+                  // No border: the floating-surface classes own the fill, the
+                  // lit top edge, and the shadow (OpenChamber parity).
+                  "oc-surface-floating oc-composer-surface",
+                  "oc-glass-floating oc-composer-sheen",
                   "focus-within:ring-1",
                   inputMode === "shell"
                     ? "focus-within:ring-[color:color-mix(in_srgb,var(--status-info)_45%,transparent)]"
@@ -2724,9 +2756,6 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
                 )}
                 style={{
                   borderRadius: chatInputRadius,
-                  // The input-area surface: lighter than the page in light
-                  // themes, a step up from it in dark ones.
-                  backgroundColor: "var(--surface-elevated)",
                 }}
                 ref={dropZoneRef}
                 data-composer-card="true"
@@ -2780,9 +2809,22 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
                   directory={currentSessionDirectoryForSync ?? currentDirectory}
                   newSessionDraftOpen={newSessionDraftOpen}
                   messageLength={message.length}
+                  permissionControl={
+                    <PermissionAutoAcceptButton
+                      enabled={permissionAutoAcceptEnabled}
+                      onToggle={togglePermissionAutoAccept}
+                      footerIconButtonClass={footerIconButtonClass}
+                      iconSizeClass={iconSizeClass}
+                      withTooltip
+                    />
+                  }
                   // A shell command runs without the model, so its picker steps aside.
+                  // OpenChamber parity: on the desktop stacked footer the model
+                  // controls sit in the right-hand group (before dictation and
+                  // send), not beside the attachments; mobile keeps them in the
+                  // scrolling left strip.
                   leadingExtra={
-                    inputMode !== "shell" && (isDesktopStackedComposer || isMobile) ? (
+                    inputMode !== "shell" && isMobile ? (
                       <MemoModelControls
                         // Phones with a plugin button beside Send let the model and
                         // thinking labels shrink to fit instead of being clipped.
@@ -2809,16 +2851,21 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
                   }
                   trailingExtra={
                     dictationActive ? null : (
-                      <ComposerVoiceButton
-                        available={dictation.available}
-                        disabled={
-                          (!currentSessionId && !newSessionDraftOpen) ||
-                          isComposerLocked
-                        }
-                        className={footerIconButtonClass}
-                        iconClassName={iconSizeClass}
-                        onStart={handleStartDictation}
-                      />
+                      <>
+                        {inputMode !== "shell" && isDesktopStackedComposer ? (
+                          <MemoModelControls keepLabels className="w-max shrink-0" />
+                        ) : null}
+                        <ComposerVoiceButton
+                          available={dictation.available}
+                          disabled={
+                            (!currentSessionId && !newSessionDraftOpen) ||
+                            isComposerLocked
+                          }
+                          className={footerIconButtonClass}
+                          iconClassName={iconSizeClass}
+                          onStart={handleStartDictation}
+                        />
+                      </>
                     )
                   }
                   actionsOverride={
@@ -2904,6 +2951,15 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
                               {"Exit shell"}
                             </Button>
                           )}
+                        </div>
+                      ) : null}
+                      {/* OpenChamber parity: the active-editor suggestion chip
+                          (pin selection / add file) sits at the top of the
+                          composer. VS Code webview only; the component gates
+                          itself and renders nothing without a host file. */}
+                      {isVSCodeRuntime() ? (
+                        <div className="relative z-10 flex flex-wrap items-center gap-1 px-3 pt-1">
+                          <VSCodeActiveEditorSuggestion />
                         </div>
                       ) : null}
                       <div className="relative z-10">
@@ -3031,7 +3087,10 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
         {newSessionDraftOpen &&
         !isDesktopExpanded &&
         !isMobile &&
-        !isMiniChatSurface ? (
+        !isMiniChatSurface &&
+        // VS Code drafts show the starter chips inside DraftWelcome above the
+        // composer; repeating them below would double the row.
+        !isVSCodeRuntime() ? (
           <DraftPresetChips
             onInsert={(starter) =>
               starter.ref.type === 'text'

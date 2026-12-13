@@ -21,6 +21,7 @@ type AppearanceSlice = {
   autoDeleteAfterDays: number;
   sessionRetentionAction: 'archive' | 'delete';
   fontSize: number;
+  chatFontSize: number;
   terminalFontSize: number;
   terminalShell: TerminalShell;
   terminalLoginShells: TerminalShell[];
@@ -59,6 +60,7 @@ export const startAppearanceAutoSave = (): (() => void) => {
     autoDeleteAfterDays: useUIStore.getState().autoDeleteAfterDays,
     sessionRetentionAction: useUIStore.getState().sessionRetentionAction,
     fontSize: useUIStore.getState().fontSize,
+    chatFontSize: useUIStore.getState().chatFontSize,
     terminalFontSize: useUIStore.getState().terminalFontSize,
     terminalShell: useUIStore.getState().terminalShell,
     terminalLoginShells: useUIStore.getState().terminalLoginShells,
@@ -91,6 +93,7 @@ export const startAppearanceAutoSave = (): (() => void) => {
       autoDeleteAfterDays: state.autoDeleteAfterDays,
       sessionRetentionAction: state.sessionRetentionAction,
       fontSize: state.fontSize,
+      chatFontSize: state.chatFontSize,
       terminalFontSize: state.terminalFontSize,
       terminalShell: state.terminalShell,
       terminalLoginShells: state.terminalLoginShells,
@@ -151,6 +154,9 @@ export const startAppearanceAutoSave = (): (() => void) => {
     }
     if (current.fontSize !== previous.fontSize) {
       diff.fontSize = current.fontSize;
+    }
+    if (current.chatFontSize !== previous.chatFontSize) {
+      diff.chatFontSize = current.chatFontSize;
     }
     if (current.terminalFontSize !== previous.terminalFontSize) {
       diff.terminalFontSize = current.terminalFontSize;

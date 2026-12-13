@@ -2,11 +2,16 @@ import React from 'react';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { useUIStore } from '@/stores/useUIStore';
+import { isVSCodeRuntime } from '@/lib/vscodeBootstrap';
 import { usePanelSlide } from './usePanelSlide';
 
 const SIDEBAR_CONTENT_WIDTH = 280;
 const SIDEBAR_MIN_WIDTH = 280;
 const SIDEBAR_MAX_WIDTH = 500;
+// OpenChamber parity: the VS Code sessions sidebar resizes over a wider
+// range (their useVSCodeSidebarResize constants).
+const VSCODE_SIDEBAR_MIN_WIDTH = 196;
+const VSCODE_SIDEBAR_MAX_WIDTH = 520;
 
 interface SidebarProps {
     isOpen: boolean;
@@ -29,7 +34,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, isMobile, children, cl
     const sidebarRef = React.useRef<HTMLElement | null>(null);
 
     const clampSidebarWidth = React.useCallback((value: number) => {
-        return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, value));
+        const minWidth = isVSCodeRuntime() ? VSCODE_SIDEBAR_MIN_WIDTH : SIDEBAR_MIN_WIDTH;
+        const maxWidth = isVSCodeRuntime() ? VSCODE_SIDEBAR_MAX_WIDTH : SIDEBAR_MAX_WIDTH;
+        return Math.min(maxWidth, Math.max(minWidth, value));
     }, []);
 
     const applyLiveWidth = React.useCallback((nextWidth: number) => {
@@ -64,8 +71,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, isMobile, children, cl
     }
 
     const openWidth = Math.min(
-        SIDEBAR_MAX_WIDTH,
-        Math.max(SIDEBAR_MIN_WIDTH, sidebarWidth || SIDEBAR_CONTENT_WIDTH)
+        isVSCodeRuntime() ? VSCODE_SIDEBAR_MAX_WIDTH : SIDEBAR_MAX_WIDTH,
+        Math.max(isVSCodeRuntime() ? VSCODE_SIDEBAR_MIN_WIDTH : SIDEBAR_MIN_WIDTH, sidebarWidth || SIDEBAR_CONTENT_WIDTH)
     );
     const appliedWidth = slide.layoutVisible ? openWidth : 0;
 

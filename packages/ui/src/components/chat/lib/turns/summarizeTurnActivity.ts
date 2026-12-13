@@ -27,7 +27,7 @@ const EDIT_TOOLS = new Set([
 const COMMAND_TOOLS = new Set(['bash', 'shell', 'cmd', 'terminal']);
 const SEARCH_TOOLS = new Set([
     'grep', 'find', 'glob', 'ls', 'list', 'list_files', 'search', 'ripgrep', 'codesearch',
-    'websearch', 'web-search', 'search_web',
+    'websearch', 'web-search', 'search_web', 'web_search',
 ]);
 const FETCH_TOOLS = new Set(['fetch', 'webfetch', 'curl', 'wget']);
 const FAILED_STATUSES = new Set(['error', 'failed', 'timeout']);

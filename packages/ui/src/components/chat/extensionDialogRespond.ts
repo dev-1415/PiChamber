@@ -10,6 +10,8 @@ export type DialogAnswer = {
   /** With a `choose` answer, when the dialog allows a note. */
   note?: string;
   values?: Record<string, string>;
+  /** A written answer: `value` carries the text, not a choice id. */
+  custom?: boolean;
 };
 
 /** The longest note a `choose` answer may carry; the server enforces the same cap. */
@@ -20,6 +22,12 @@ export const choiceAnswer = (choiceId: string, note = ''): DialogAnswer => {
   const trimmed = note.trim().slice(0, MAX_CHOICE_NOTE_CHARS);
   return { value: choiceId, ...(trimmed ? { note: trimmed } : {}) };
 };
+
+/** A written answer: the user typed their own instead of picking a choice. */
+export const customAnswer = (text: string): DialogAnswer => ({
+  value: text.trim().slice(0, MAX_CHOICE_NOTE_CHARS),
+  custom: true,
+});
 
 /** The folder the session lives in, when this client knows it. */
 const sessionDirectory = (sessionId: string): string | undefined => {

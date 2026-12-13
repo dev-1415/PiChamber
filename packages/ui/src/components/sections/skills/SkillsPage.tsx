@@ -8,7 +8,18 @@ import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui';
 import { useDeviceInfo } from '@/lib/device';
 import { useSkillsStore } from '@/stores/useSkillsStore';
+import { invalidateSkillsLoadCache } from '@/stores/useSkillsStore';
+import { piClient } from '@/lib/pi/client';
+import { getDeviceDirectory } from '@/components/chat/openRequestActions';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { SkillCard, SkillCardSkeleton } from '@/components/sections/skills/SkillCard';
+import { SkillsCatalogView } from '@/components/sections/skills/SkillsCatalogView';
 import { SimpleMarkdownRenderer } from '@/components/chat/MarkdownRenderer';
 import { SnippetMarkdownEditor } from '@/components/sections/snippets/SnippetMarkdownEditor';
 import { WorkingMark } from '@/components/ui/WorkingMark';
@@ -23,6 +34,7 @@ export const SkillsPage: React.FC = () => {
   const loadSkills = useSkillsStore((state) => state.loadSkills);
   const [skillQuery, setSkillQuery] = React.useState('');
   const [locationFilter, setLocationFilter] = React.useState<'all' | 'project' | 'global'>('all');
+  const [view, setView] = React.useState<'installed' | 'catalog'>('installed');
   const [refreshing, setRefreshing] = React.useState(false);
 
   const skill = React.useMemo(
@@ -33,6 +45,9 @@ export const SkillsPage: React.FC = () => {
   const [isEditingSkill, setIsEditingSkill] = React.useState(false);
   const [skillDraft, setSkillDraft] = React.useState('');
   const [isSavingSkill, setIsSavingSkill] = React.useState(false);
+  const [uninstallConfirmOpen, setUninstallConfirmOpen] = React.useState(false);
+  const [uninstalling, setUninstalling] = React.useState(false);
+  const loadFailed = useSkillsStore((state) => state.loadFailed);
 
   React.useEffect(() => {
     if (skill) {
@@ -97,6 +112,27 @@ export const SkillsPage: React.FC = () => {
     return { all: skills.length, project, global };
   }, [skills]);
 
+  const viewToggle = (
+    <div className="flex items-center gap-0.5 rounded-lg border border-border/60 p-0.5">
+      <Button
+        variant={view === 'installed' ? 'secondary' : 'ghost'}
+        size="xs"
+        onClick={() => setView('installed')}
+        aria-pressed={view === 'installed'}
+      >
+        Installed
+      </Button>
+      <Button
+        variant={view === 'catalog' ? 'secondary' : 'ghost'}
+        size="xs"
+        onClick={() => setView('catalog')}
+        aria-pressed={view === 'catalog'}
+      >
+        Catalog
+      </Button>
+    </div>
+  );
+
   // Detail view for selected skill
   if (skill) {
     const locationLabel = skill.location === 'project' ? 'Project' : skill.location === 'global' ? 'Global' : skill.location;
@@ -122,6 +158,26 @@ export const SkillsPage: React.FC = () => {
       setIsEditingSkill(false);
     };
 
+    const handleUninstallSkill = async () => {
+      if (!skill || uninstalling) return;
+      setUninstalling(true);
+      try {
+        await piClient.uninstallCatalogSkill({
+          skill: skill.name,
+          scope: skill.location === 'project' ? 'project' : 'global',
+          ...(skill.location === 'project' ? { directory: getDeviceDirectory() ?? undefined } : {}),
+        });
+        toast.success(`Uninstalled ${skill.name}`);
+        setUninstallConfirmOpen(false);
+        invalidateSkillsLoadCache();
+        void loadSkills();
+      } catch (error) {
+        toast.error(error instanceof Error && error.message ? error.message : 'Uninstall failed');
+      } finally {
+        setUninstalling(false);
+      }
+    };
+
     return (
       <>
         <SettingsPageLayout
@@ -141,12 +197,19 @@ export const SkillsPage: React.FC = () => {
           }
           description={skill.description ? <span className="typography-settings-description text-muted-foreground">{skill.description}</span> : undefined}
           headerEnd={
-            isEditable && !isEditingSkill ? (
-              <Button variant="outline" size="xs" onClick={() => setIsEditingSkill(true)}>
-                <Icon name="edit" className="size-3.5" />
-                Edit
-              </Button>
-            ) : undefined
+            <div className="flex items-center gap-2">
+              {skill.location === 'project' || skill.location === 'global' ? (
+                <Button variant="outline" size="xs" onClick={() => setUninstallConfirmOpen(true)}>
+                  Uninstall
+                </Button>
+              ) : null}
+              {isEditable && !isEditingSkill ? (
+                <Button variant="outline" size="xs" onClick={() => setIsEditingSkill(true)}>
+                  <Icon name="edit" className="size-3.5" />
+                  Edit
+                </Button>
+              ) : null}
+            </div>
           }
         >
           <SettingsSection title="Details" divider={false} settingsItem="skills.discovery">
@@ -224,6 +287,38 @@ export const SkillsPage: React.FC = () => {
             ) : null}
           </SettingsSection>
         </SettingsPageLayout>
+        <Dialog open={uninstallConfirmOpen} onOpenChange={setUninstallConfirmOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{`Uninstall ${skill.name}?`}</DialogTitle>
+              <DialogDescription>
+                {`Removes the skill directory from ${skill.location === 'project' ? 'this project' : 'your global skills'}. Running sessions keep their context; the skill stops being discovered afterwards.`}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" size="xs" onClick={() => setUninstallConfirmOpen(false)} disabled={uninstalling}>
+                Cancel
+              </Button>
+              <Button variant="destructive" size="xs" onClick={() => void handleUninstallSkill()} disabled={uninstalling}>
+                {uninstalling ? 'Uninstalling…' : 'Uninstall'}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+  }
+
+  if (view === 'catalog' && !skill) {
+    return (
+      <>
+        <SettingsPageLayout
+          title={isMobile ? undefined : 'Skills'}
+          description={isMobile ? undefined : 'Browse skills discovered by Pi. Click a card to read its guide.'}
+          headerEnd={viewToggle}
+        >
+          <SkillsCatalogView />
+        </SettingsPageLayout>
       </>
     );
   }
@@ -262,6 +357,28 @@ export const SkillsPage: React.FC = () => {
     );
   }
 
+  if (loadFailed && skills.length === 0) {
+    return (
+      <>
+        <SettingsPageLayout
+          title={isMobile ? undefined : 'Skills'}
+          description={isMobile ? undefined : 'Browse skills discovered by Pi. Click a card to read its guide.'}
+        >
+          <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+            <Icon name="alert" className="size-8 text-[var(--status-error)]" aria-hidden />
+            <p className="typography-meta text-muted-foreground">Skills could not be loaded</p>
+            <p className="typography-micro text-muted-foreground">
+              The server could not be reached or returned an error. Installed skills are untouched.
+            </p>
+            <Button variant="outline" size="xs" onClick={() => void refreshSkills()} disabled={refreshing}>
+              {refreshing ? 'Retrying…' : 'Try again'}
+            </Button>
+          </div>
+        </SettingsPageLayout>
+      </>
+    );
+  }
+
   // Empty state (no skills after load)
   if (filteredSkills.length === 0 && skillQuery.trim() === '' && skills.length === 0) {
     return (
@@ -271,6 +388,7 @@ export const SkillsPage: React.FC = () => {
           description={isMobile ? undefined : 'Browse skills discovered by Pi. Click a card to read its guide.'}
           headerEnd={
             <div className="flex flex-wrap items-center gap-2">
+              {viewToggle}
               <div className="relative min-w-0 max-w-full">
                 <Icon
                   name="search"
@@ -326,6 +444,7 @@ export const SkillsPage: React.FC = () => {
         description={isMobile ? undefined : 'Browse skills discovered by Pi. Click a card to read its guide.'}
         headerEnd={
           <div className="flex flex-wrap items-center gap-2">
+            {viewToggle}
             <div className="relative min-w-0 max-w-full">
               <Icon
                 name="search"

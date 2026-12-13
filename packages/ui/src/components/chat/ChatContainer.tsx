@@ -3,6 +3,7 @@ import type { Message } from '@/lib/chat/types';
 
 import { ChatInput } from './ChatInput';
 import { ExtensionPromptDock } from './ExtensionPromptDock';
+import { useAutoAcceptExtensionDialogs } from './useAutoAcceptExtensionDialogs';
 import { ComposerCommandTriggers } from './composer/ui/ComposerCommandTriggers';
 import { ExtensionSurfaceComposer, ExtensionSurfaceOverlays } from './extension/custom/ExtensionSurfaces';
 import { useExtensionOverlayDims } from './extension/custom/useOverlayDims';
@@ -60,7 +61,11 @@ import {
     hasBlockingChatOverlay,
 } from './chatContainerNavigation';
 import { DraftWelcome } from './DraftWelcome';
+import { isVSCodeRuntime } from '@/lib/vscodeBootstrap';
 import { DraftWallpaper, SessionWallpaper } from './DraftWallpaper';
+import { RunOverview } from '@/components/multirun/RunOverview';
+import { useMultiRunStore } from '@/stores/multiRunLaunchStore';
+import { SEMANTIC_TYPOGRAPHY, getScaledTypographyStyle } from '@/lib/typography';
 import { ChatViewport } from './ChatViewport';
 import { sandboxReasonText } from '@/lib/pi/sandboxText';
 import { SessionReadOnlyNote } from './SessionReadOnlyNote';
@@ -87,6 +92,10 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ active = true, aut
         sendingNewSessionDraftId,
     );
 
+    // Permission shield: auto-answer extension confirm dialogs for sessions
+    // (or the open draft) whose shield is on.
+    useAutoAcceptExtensionDialogs();
+
     // Sync actions
     const sync = useSync();
     const syncDirectory = useSyncDirectory();
@@ -102,8 +111,29 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ active = true, aut
 
     // UI store
     const isExpandedInput = useUIStore((state) => state.isExpandedInput);
+    const chatFontSize = useUIStore((state) => state.chatFontSize);
+    // SAFETY: CSS custom properties are valid inline styles; React's type lists only standard ones.
+    const chatTypographyStyle = React.useMemo(
+        () => getScaledTypographyStyle(chatFontSize, SEMANTIC_TYPOGRAPHY) as React.CSSProperties | undefined,
+        [chatFontSize],
+    );
     const isTimelineDialogOpen = useUIStore((s) => s.isTimelineDialogOpen);
     const setTimelineDialogOpen = useUIStore((s) => s.setTimelineDialogOpen);
+    // Multi-run overview: the clubbed run's lanes + fusion controls render
+    // above the transcript while a run is open.
+    const overviewGroup = useMultiRunStore((state) => (
+      state.overviewGroupId
+        ? state.groups.find((group) => group.id === state.overviewGroupId) ?? null
+        : null
+    ));
+    React.useEffect(() => {
+      void useMultiRunStore.getState().load();
+    }, []);
+    // Navigating to a session leaves the run overview behind (OpenChamber:
+    // the overview is entered from a run row and left by opening a lane).
+    React.useEffect(() => {
+      useMultiRunStore.getState().closeOverview();
+    }, [currentSessionId]);
 
     // Streaming id comes from the Pi reducer, not the unused broad streaming store
     // streaming store. Transcript freeze is default in
@@ -239,9 +269,12 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ active = true, aut
     const chatSurfaceMode = useChatSurfaceMode();
     const draftOpen = Boolean(newSessionDraft?.open);
     // Despite the historical name, this now covers mobile fullscreen composer
-    // (drag-handle swipe-up). Desktop focus mode is gone.
+    // (drag-handle swipe-up). Desktop focus mode is gone. The VS Code webview
+    // joins the compact layout (OpenChamber parity): DraftWelcome (headline +
+    // starter chips) fills the flex space and the composer stays bottom-pinned
+    // instead of floating centered.
     const isDesktopExpandedInput = isMobile && isExpandedInput;
-    const useCompactDraftLayout = isMobile || chatSurfaceMode === 'mini-chat';
+    const useCompactDraftLayout = isMobile || chatSurfaceMode === 'mini-chat' || isVSCodeRuntime();
 
     const messageListRef = React.useRef<MessageListHandle | null>(null);
 
@@ -475,6 +508,16 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ active = true, aut
         void ensureSessionRenderable(currentSessionId);
     }, [active, currentSessionId, ensureSessionRenderable, hasRenderableSessionSnapshot]);
 
+	if (overviewGroup) {
+		// OpenChamber parity: while a run is open the overview replaces the
+		// chat column; its lane cards open the underlying sessions.
+		return (
+			<div className="relative isolate flex min-w-0 flex-1 flex-col h-full bg-background" style={chatTypographyStyle}>
+				<RunOverview group={overviewGroup} />
+			</div>
+		);
+	}
+
 	if (!currentSessionId && !draftOpen) {
 		// With auto-open, the draft welcome opens on the next tick (effect below),
 		// so the empty state is only ever transient here — render a neutral
@@ -636,7 +679,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({ active = true, aut
 		// transform (see the draft view above).
 		// The transcript fades in on its own once drawn (ChatViewport); the
 		// root does not, so the composer never blanks out on the way in.
-		<div data-composer-bound className="relative isolate flex min-w-0 flex-1 flex-col h-full bg-background">
+		<div data-composer-bound className="relative isolate flex min-w-0 flex-1 flex-col h-full bg-background" style={chatTypographyStyle}>
 			{isDesktopExpandedInput ? null : <SessionWallpaper />}
 			<ChatViewport
 				currentSessionId={currentSessionId}

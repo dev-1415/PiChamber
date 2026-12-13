@@ -24,6 +24,7 @@ import {
   validateExtensionFormValues,
 } from '../extension-protocol.js';
 import { createPiModelConfigStore } from '../model-config-store.js';
+import { createPiCompactionSettingsStore } from '../compaction-settings-store.js';
 import { clampThinkingLevel, getSupportedThinkingLevels, isPiThinkingLevel } from '../thinking-levels.js';
 import {
   createExtensionBridge,
@@ -42,6 +43,11 @@ import { createExtensionMessageRenderer } from './extension-message-render.js';
 import { normalizeOpenRequestUrl, resolveOpenRequestSession } from './open-request.js';
 import { getPiRuntimeExtensionFactories } from './builtin-extensions.js';
 import { createExtensionConfig } from './extension-config.js';
+import {
+  PLAN_MODE_EXTENSION_NPM_NAME,
+  ensurePlanModeExtensionInstalled,
+  hasNpmPackage,
+} from './ensure-plan-extension.js';
 import { describeRuntimeReplacements } from './extension-replacements.js';
 import { createPluginHost } from './plugin-host.js';
 import {
@@ -227,6 +233,10 @@ export function createSessionDaemon({
   // A sandbox daemon reads auth.json without locking or writing it
   // (read-only-auth.js).
   readOnlyAuth = false,
+  // Provision the official-source plan-mode extension at init (main daemon
+  // only; sandbox daemons run on a shadow agent folder). Default off so test
+  // seams and ephemeral daemons never reach for npm.
+  ensurePlanExtension = false,
   createRuntime: injectCreateRuntime,
   createServices: baseCreateServices = createAgentSessionServices,
   healthMetadata = {},
@@ -3507,6 +3517,25 @@ export function createSessionDaemon({
     });
     return { ...answer, installedId };
   };
+  // Official-source Build/plan provisioning: see ensure-plan-extension.js.
+  // Runs once per main-daemon init, off the startup path: when the machine
+  // lacks the plan-mode extension it is installed at user scope (npm, Pi's
+  // package manager); an existing installation is used as-is. Failures log
+  // and never block the daemon.
+  if (ensurePlanExtension) {
+    void ensurePlanModeExtensionInstalled({
+      isInstalled: async () => {
+        const target = await extensionConfigTarget({});
+        const snapshot = await extensionConfigService.list(target);
+        return hasNpmPackage(snapshot.packages, PLAN_MODE_EXTENSION_NPM_NAME);
+      },
+      install: () => installExtensionPackage({ name: PLAN_MODE_EXTENSION_NPM_NAME, scope: 'user' }),
+      log: (level, message) => {
+        if (level === 'warn') console.warn(`[pi] ${message}`);
+        else console.log(`[pi] ${message}`);
+      },
+    });
+  }
   const updateExtensionPackage = async (payload) => {
     const target = await extensionConfigTarget(payload);
     await extensionConfigService.updatePackage(target, payload, {
@@ -3642,6 +3671,16 @@ export function createSessionDaemon({
     join(agentDir, '.pichamber', 'locks', 'pi-config.lock'),
     operation,
   );
+
+  // Pi's own compaction settings (`compaction` in the global settings file).
+  // The SDK exposes no public token setters, so this store edits that block
+  // directly under the shared lock that protects the daemon's other Pi-config
+  // writers. Resident runtimes hold the settings they loaded at startup, so a
+  // write defers runtime recreation and the next session picks the values up.
+  const compactionSettingsStore = createPiCompactionSettingsStore({
+    file: join(agentDir, 'settings.json'),
+    lock: withSharedPiConfigLock,
+  });
 
   const writeResourceFile = async (filePath, content) => withSharedPiConfigLock(async () => {
     const temporary = `${filePath}.${randomUUID()}.tmp`;
@@ -5238,8 +5277,8 @@ export function createSessionDaemon({
               'sessions.tree', 'sessions.navigate', 'sessions.fork', 'sessions.clone', 'sessions.prompt',
               'sessions.steer', 'sessions.followUp', 'sessions.sendReceipt', 'sessions.pendingInput', 'sessions.abort', 'sessions.setModel',
               'sessions.setThinking', 'sessions.discardDraft', 'sessions.compact', 'sessions.bash', 'sessions.abortBash', 'sessions.release', 'engines.list', 'providers.list', 'providers.refresh', 'providers.config.get', 'providers.models.set', 'providers.models.add', 'providers.status', 'providers.hosts', 'providers.oauth.refresh', 'providers.login',
-              'providers.login.respond', 'providers.login.status', 'providers.logout', 'settings.get', 'settings.set',
-              'resources.list', 'resources.update', 'resources.prompts.create', 'resources.prompts.update', 'resources.prompts.delete',
+              'providers.login.respond', 'providers.login.status', 'providers.logout', 'settings.get', 'settings.set', 'settings.compaction.get', 'settings.compaction.set',
+              'resources.list', 'resources.update', 'resources.refresh', 'resources.prompts.create', 'resources.prompts.update', 'resources.prompts.delete',
               'extensions.list', 'extensions.respond', 'extensions.control', 'extensions.command', 'extensions.draft', 'extensions.palette',
               'extensions.config.list', 'extensions.config.set', 'extensions.packages.remove',
               'extensions.packages.install', 'extensions.packages.update',
@@ -5422,6 +5461,30 @@ export function createSessionDaemon({
         writeFrame(socket, { protocolVersion: PROTOCOL_VERSION, kind: 'response', requestId: message.requestId, result });
         return;
       }
+      case 'settings.compaction.get': {
+        const result = await compactionSettingsStore.read();
+        writeFrame(socket, { protocolVersion: PROTOCOL_VERSION, kind: 'response', requestId: message.requestId, result });
+        return;
+      }
+      case 'settings.compaction.set': {
+        let result;
+        try {
+          result = await compactionSettingsStore.update(message.payload);
+        } catch (error) {
+          if (error?.code === 'PI_COMPACTION_SETTINGS_INVALID') {
+            throw new SessionDaemonProtocolError('INVALID_ARGUMENT', 'The Pi compaction settings are invalid.');
+          }
+          throw error;
+        }
+        const deferred = activeRuntimes().length > 0 ? await scheduleRuntimeRecreation() : false;
+        writeFrame(socket, {
+          protocolVersion: PROTOCOL_VERSION,
+          kind: 'response',
+          requestId: message.requestId,
+          result: { ...result, ...(deferred ? { deferred: true } : {}) },
+        });
+        return;
+      }
       case 'plugins.configure': {
         // Private, server-only. A changed enabled set recreates runtimes at
         // the next safe edge; a state-only change reaches live runtimes
@@ -5434,6 +5497,26 @@ export function createSessionDaemon({
       case 'resources.list': {
         const result = publicResources(await resourceCatalog(message.payload?.directory));
         writeFrame(socket, { protocolVersion: PROTOCOL_VERSION, kind: 'response', requestId: message.requestId, result });
+        return;
+      }
+      case 'resources.refresh': {
+        // External tools (the skills catalog installer) write resource files
+        // outside Pi's own mutation path; the resident runtime's loader only
+        // scans at creation, so reload it now instead of waiting for a
+        // recreation edge. A failed reload keeps the current catalog.
+        const targetDir = typeof message.payload?.directory === 'string' && message.payload.directory.length > 0
+          ? await resolveDirectory(message.payload.directory)
+          : defaultDirectory();
+        const activeRuntime = await ensureRuntime(targetDir);
+        const loader = activeRuntime?.services?.resourceLoader;
+        if (loader && typeof loader.reload === 'function') {
+          try {
+            await loader.reload();
+          } catch {
+            // The catalog stays as loaded; a later refresh or recreation retries.
+          }
+        }
+        writeFrame(socket, { protocolVersion: PROTOCOL_VERSION, kind: 'response', requestId: message.requestId, result: { refreshed: true } });
         return;
       }
       case 'resources.update': {

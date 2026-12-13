@@ -110,6 +110,19 @@
     width: min(100%, 76rem);
   }
 
+  /* The prompt navigator's end edge is the message column's, so its
+     indicator stands in the column's side padding; a chat narrower than the
+     column keeps the 12px inset. (OpenChamber parity: the rail reads
+     `inset-s-3` in the component; this end anchor is what puts the tick
+     indicator and its panel at the column's right edge.) */
+  .oc-prompt-navigator {
+    inset-inline-end: max(0.75rem, calc((100% - 60rem) / 2));
+  }
+
+  .wide-chat-layout .oc-prompt-navigator {
+    inset-inline-end: max(0.75rem, calc((100% - 76rem) / 2));
+  }
+
   @media (min-width: 1024px) {
     .chat-column {
       padding-inline: calc(clamp(1rem, 2.5vw, 1.5rem) * var(--padding-scale, 1));

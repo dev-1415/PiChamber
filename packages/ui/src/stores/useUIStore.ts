@@ -166,6 +166,7 @@ interface UIStore {
   autoDeleteLastRunAt: number | null;
   messageLimit: number;
   fontSize: number;
+  chatFontSize: number;
   // Global draft welcome starters; null = unset (use the default built-in set).
   globalDraftStarters: DraftStarterRef[] | null;
   draftStartersVisible: boolean;
@@ -335,6 +336,7 @@ interface UIStore {
   setAutoDeleteLastRunAt: (timestamp: number | null) => void;
   setMessageLimit: (value: number) => void;
   setFontSize: (size: number) => void;
+  setChatFontSize: (size: number) => void;
   setGlobalDraftStarters: (refs: DraftStarterRef[]) => void;
   setDraftStartersVisible: (value: boolean) => void;
   setDraftWallpaper: (value: Wallpaper) => void;
@@ -481,6 +483,7 @@ export const useUIStore = create<UIStore>()(
         autoDeleteLastRunAt: null,
         messageLimit: 200,
         fontSize: 100,
+        chatFontSize: 100,
         globalDraftStarters: null,
         terminalFontSize: 14,
         terminalShell: 'auto',
@@ -1275,6 +1278,13 @@ export const useUIStore = create<UIStore>()(
           get().applyTypography();
         },
 
+        setChatFontSize: (size) => {
+          // Clamp between 50% and 200%, like the interface font size. The
+          // scale lands on the chat column itself, not the whole interface.
+          const clampedSize = Math.max(50, Math.min(200, size));
+          set({ chatFontSize: clampedSize });
+        },
+
         setGlobalDraftStarters: (refs) => {
           set({ globalDraftStarters: refs });
         },
@@ -2040,6 +2050,7 @@ export const useUIStore = create<UIStore>()(
           autoDeleteLastRunAt: state.autoDeleteLastRunAt,
           messageLimit: state.messageLimit,
           fontSize: state.fontSize,
+    chatFontSize: state.chatFontSize,
           globalDraftStarters: state.globalDraftStarters,
           terminalFontSize: state.terminalFontSize,
           terminalShell: state.terminalShell,

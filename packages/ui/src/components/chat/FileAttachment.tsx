@@ -354,7 +354,7 @@ interface MessageFilesDisplayProps {
 export const MessageFilesDisplay = memo(({ files, onShowPopup, compact = false }: MessageFilesDisplayProps) => {
   
 
-  const fileItems = files.filter(f => f.type === 'file' && (f.mime || f.url));
+  const fileItems = files.filter(f => f.type === 'file' && (f.mime || f.url || f.filename));
 
   const extractFilename = (path?: string): string => {
     if (!path) return 'Unnamed file';

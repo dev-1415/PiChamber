@@ -33,6 +33,7 @@ export const getToolIcon = (toolName: string) => {
         tool === 'web-search' ||
         tool === 'websearch' ||
         tool === 'search_web' ||
+        tool === 'web_search' ||
         tool === 'codesearch' ||
         tool === 'google' ||
         tool === 'bing' ||

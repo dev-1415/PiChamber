@@ -77,13 +77,6 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['image', 'photo', 'upload', 'background', 'wallpaper', 'custom', 'show behind the pattern'],
   },
   {
-    id: 'appearance.wallpaper-sessions',
-    page: 'appearance',
-    title: "Show in open sessions",
-    description: "Also show the wallpaper at the top of open sessions, fainter and still.",
-    keywords: ['wallpaper', 'background', 'session', 'chat', 'picture', 'everywhere'],
-  },
-  {
     id: 'appearance.wallpaper-motion',
     page: 'appearance',
     title: "Moving wallpaper",
@@ -129,6 +122,13 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     page: 'appearance',
     title: "Interface font size",
     keywords: ['font', 'text size', 'ui scale'],
+  },
+  {
+    id: 'appearance.chat-font-size',
+    page: 'appearance',
+    title: "Chat font size",
+    description: "Text size inside chat messages, independent of the interface scale.",
+    keywords: ['font', 'text size', 'chat', 'messages', 'reading'],
   },
   {
     id: 'appearance.terminal-font-size',
@@ -354,6 +354,27 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     title: "Changes walkthrough model",
     description: "The AI review of your changes needs structured output and room for a whole diff, which a cheap small model often cannot give. Models the catalog reports as unable to produce structured output are hidden from this picker. Leave it unset and the small model is used.",
     keywords: ['walkthrough', 'diff', 'review', 'changes', 'structured output', 'model', 'override', 'picker'],
+  },
+  {
+    id: 'sessions.compaction-auto',
+    page: 'sessions',
+    title: "Auto-compaction",
+    description: "Summarize older messages automatically when free context runs low.",
+    keywords: ['compaction', 'compact', 'context', 'summarize', 'auto', 'tokens'],
+  },
+  {
+    id: 'sessions.compaction-reserve',
+    page: 'sessions',
+    title: "Compaction reserve",
+    description: "Free context tokens below which auto-compaction starts.",
+    keywords: ['compaction', 'reserve', 'tokens', 'context', 'threshold'],
+  },
+  {
+    id: 'sessions.compaction-keep-recent',
+    page: 'sessions',
+    title: "Keep recent tokens",
+    description: "Recent tokens kept verbatim when Pi compacts the conversation.",
+    keywords: ['compaction', 'keep', 'recent', 'tokens', 'context', 'summary'],
   },
   {
     id: 'sessions.auto-archive',

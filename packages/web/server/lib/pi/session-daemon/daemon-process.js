@@ -147,6 +147,10 @@ if (!endpoint || !credentialFile || !stateFile || !cwd || !profileKey || !server
       // Only the main daemon is started with the list of folders that
       // sandbox daemons own; it never starts a runtime in one.
       ...(sandboxedFoldersFile ? { isSandboxedDirectory: createSandboxedFoldersReader({ file: sandboxedFoldersFile }) } : {}),
+      // The main daemon provisions the official-source plan-mode extension
+      // (Build/plan toggle) at init; sandbox daemons run on a shadow agent
+      // folder and never install into it.
+      ensurePlanExtension: Boolean(sandboxedFoldersFile),
       onOwnershipClaim: ({ serverInstanceId: nextServerInstanceId, serverPid: nextServerPid }) => writeReadyState({
         ownerServerInstanceId: nextServerInstanceId,
         ownerServerPid: nextServerPid,

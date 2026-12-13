@@ -251,6 +251,46 @@
     0 6px 6px -3px rgb(0 0 0 / 0.16);
 }
 
+/* OpenChamber parity: the composer surface. Floating surfaces over the moving
+   transcript are opaque; dark themes sit 40% of the way from the chat
+   background to the elevated fill; light themes take the canvas colour and
+   lift on their ring and shadow. */
+.oc-surface-floating {
+  background-color: var(--surface-elevated);
+}
+
+.dark .oc-surface-floating {
+  --oc-chrome-fill: color-mix(in oklab, var(--surface-elevated) 40%, var(--surface-background));
+  background-color: var(--oc-chrome-fill);
+}
+
+.dark .oc-composer-surface {
+  --oc-composer-background: var(--oc-chrome-fill);
+}
+
+.oc-composer-surface {
+  --oc-composer-foreground: var(--surface-elevated-foreground);
+  --oc-composer-background: var(--surface-elevated);
+}
+
+html:not(.dark) .oc-composer-surface {
+  background-color: var(--surface-background);
+  --oc-composer-foreground: var(--surface-foreground);
+  --oc-composer-background: var(--surface-background);
+  --foreground: var(--surface-foreground);
+  color: var(--foreground);
+}
+
+/* The desktop composer box in dark themes: the text fields' faint sheen,
+   fading down from the lit top edge. Light themes keep the plain fill. */
+.dark .oc-composer-sheen {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--foreground) 1%, transparent),
+    transparent 50%
+  );
+}
+
 /* A light blur: the page behind a dialog stays readable enough to keep your
    place, and the dim does most of the separating. */
 .oc-glass-backdrop {
@@ -532,4 +572,36 @@
     background: rgb(from var(--agent-color-bg) r g b / 0.1);
     border-color: rgb(from var(--agent-color) r g b / 0.2);
   }
+}
+
+/* The composer's Send and Stop (chat/composer/ui/ComposerActionButtons.tsx):
+   a flat disc of the composer's text colour with its glyph cut out in the
+   composer's own fill, so the pair is foreground on its surface in every
+   theme. No ring, edge or shadow: nothing else in the footer is raised. With
+   nothing to send it is a quiet tone step of the text colour, the glyph in
+   the muted text. The fallbacks cover a disc drawn outside a composer box.
+   (OpenChamber parity.) */
+.oc-action-disc {
+  --oc-action-disc-fg: var(--oc-composer-foreground, var(--foreground));
+  --oc-action-disc-bg: var(--oc-composer-background, var(--background));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background-color: var(--oc-action-disc-fg);
+  color: var(--oc-action-disc-bg);
+}
+
+button:enabled:hover > .oc-action-disc:not([data-idle]) {
+  background-color: color-mix(in srgb, var(--oc-action-disc-fg) 90%, var(--oc-action-disc-bg));
+}
+
+.oc-action-disc[data-idle] {
+  background-color: color-mix(in srgb, var(--oc-action-disc-fg) 7%, var(--oc-action-disc-bg));
+  color: var(--muted-foreground);
+}
+
+.dark .oc-action-disc[data-idle] {
+  background-color: color-mix(in srgb, var(--oc-action-disc-fg) 9%, var(--oc-action-disc-bg));
 }

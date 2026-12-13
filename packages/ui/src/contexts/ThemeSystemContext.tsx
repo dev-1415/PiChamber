@@ -23,6 +23,8 @@ import { withPrColors } from '@/lib/theme/themes/prColors';
 import { ThemeSystemContext, type ThemeContextValue } from './theme-system-context';
 import { runtimeFetch } from '@/lib/runtime-fetch';
 import { isValidTheme } from './theme-validation';
+import { isVSCodeRuntime } from '@/lib/vscodeBootstrap';
+import type { VSCodeThemePayload } from '@/lib/theme/vscode/adapter';
 import { getRuntimeKey, subscribeRuntimeEndpointChanged } from '@/lib/runtime-switch';
 
 type ThemePreferences = {
@@ -135,6 +137,17 @@ export function ThemeSystemProvider({ children, defaultThemeId }: ThemeSystemPro
   const [developmentThemes, setDevelopmentThemes] = useState<Theme[]>([]);
   const [customThemesLoading, setCustomThemesLoading] = useState(false);
   const isDesktopShell = useMemo(() => detectDesktopShell(), []);
+  const isVSCode = useMemo(() => isVSCodeRuntime(), []);
+  // The VS Code webview bootstrap publishes a workbench-derived theme before
+  // the bundle mounts; re-read it here so first paint and later publishes
+  // both flow through the theme pipeline.
+  const [vscodeTheme, setVSCodeTheme] = useState<Theme | null>(() => {
+    if (typeof window === 'undefined' || !isVSCodeRuntime()) {
+      return null;
+    }
+    const existing = (window as unknown as { __PICHAMBER_VSCODE_THEME__?: Theme }).__PICHAMBER_VSCODE_THEME__;
+    return existing && isValidTheme(existing) ? existing : null;
+  });
   const customThemesRequestRef = useRef(0);
   const availableThemes = useMemo(() => {
     const merged: Theme[] = [];
@@ -147,6 +160,9 @@ export function ThemeSystemProvider({ children, defaultThemeId }: ThemeSystemPro
       merged.push(theme);
     };
 
+    // The workbench-derived theme outranks built-ins so the VS Code webview
+    // paints in the user's VS Code palette (OpenChamber parity).
+    if (vscodeTheme) add(vscodeTheme);
     // Custom themes first so they can override built-ins with the same id.
     customThemes.forEach(add);
     // Vite publishes valid built-in JSON edits through this development-only
@@ -155,7 +171,7 @@ export function ThemeSystemProvider({ children, defaultThemeId }: ThemeSystemPro
     themes.forEach(add);
 
     return merged;
-  }, [customThemes, developmentThemes]);
+  }, [vscodeTheme, customThemes, developmentThemes]);
 
   useEffect(() => {
     const handleThemeHmr = (event: Event) => {
@@ -175,6 +191,22 @@ export function ThemeSystemProvider({ children, defaultThemeId }: ThemeSystemPro
     window.addEventListener('pichamber:theme-hmr', handleThemeHmr);
     return () => window.removeEventListener('pichamber:theme-hmr', handleThemeHmr);
   }, []);
+
+  // VS Code webview: the bootstrap publishes the workbench-derived theme and
+  // re-publishes on every VS Code theme change.
+  useEffect(() => {
+    if (!isVSCode || typeof window === 'undefined') {
+      return undefined;
+    }
+    const handleVSCodeTheme = (event: Event) => {
+      const theme = (event as CustomEvent<VSCodeThemePayload>).detail?.theme;
+      if (theme && isValidTheme(theme)) {
+        setVSCodeTheme(theme);
+      }
+    };
+    window.addEventListener('pichamber:vscode-theme', handleVSCodeTheme);
+    return () => window.removeEventListener('pichamber:vscode-theme', handleVSCodeTheme);
+  }, [isVSCode]);
 
   const getThemeByIdFromAvailable = useCallback(
     (themeId: string): Theme | undefined => availableThemes.find((theme) => theme.metadata.id === themeId),
@@ -197,6 +229,9 @@ export function ThemeSystemProvider({ children, defaultThemeId }: ThemeSystemPro
   // Hover, pressed, border and selection come from the theme's ink, so the
   // editor, terminal and diagrams read the same states the CSS does.
   const currentTheme = useMemo(() => {
+    if (isVSCode && vscodeTheme) {
+      return withInkStates(vscodeTheme);
+    }
     if (preferences.themeMode === 'light') {
       return withInkStates(ensureThemeById(preferences.lightThemeId, 'light'));
     }
@@ -206,7 +241,7 @@ export function ThemeSystemProvider({ children, defaultThemeId }: ThemeSystemPro
     return withInkStates(systemPrefersDark
       ? ensureThemeById(preferences.darkThemeId, 'dark')
       : ensureThemeById(preferences.lightThemeId, 'light'));
-  }, [ensureThemeById, preferences, systemPrefersDark]);
+  }, [isVSCode, vscodeTheme, ensureThemeById, preferences, systemPrefersDark]);
 
   const reloadCustomThemes = useCallback(async () => {
     if (typeof window === 'undefined') {

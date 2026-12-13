@@ -158,8 +158,9 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
     return filterAssistantFinalParts(visibleParts, activityPartIds, message.info.id);
   }, [activityPartIds, isUser, message.info.id, visibleParts]);
 
-  // Attachments render in the footer below the bubble, so a message with
-  // files but no text skips the bubble box instead of leaving an empty pill.
+  // Attachments render inline above the bubble content (OpenChamber parity),
+  // so a message with files but no text skips the bubble box instead of
+  // leaving an empty pill.
   const hasUserBubbleContent = isUser && displayParts.some(isUserBubbleContentPart);
 
   const assistantTextParts = React.useMemo(() => {

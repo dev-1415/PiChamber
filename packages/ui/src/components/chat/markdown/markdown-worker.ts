@@ -1,4 +1,6 @@
-import MarkdownShikiWorkerUrl from './markdown-shiki.worker.ts?worker&url';
+// Inline worker: same-origin blob construction; an asset URL is cross-origin
+// from a vscode-webview document and throws SecurityError.
+import MarkdownShikiWorker from './markdown-shiki.worker.ts?worker&inline';
 import type { MarkdownTokenRun, MarkdownWorkerRequest, MarkdownWorkerResponse } from './markdown-worker-protocol';
 
 // Main-thread client for the markdown Shiki worker. Moves syntax tokenization
@@ -28,7 +30,7 @@ const getWorker = (): Worker | undefined => {
   if (worker) return worker;
   if (typeof window === 'undefined' || typeof Worker === 'undefined') return undefined;
   try {
-    worker = new Worker(MarkdownShikiWorkerUrl, { type: 'module' });
+    worker = new MarkdownShikiWorker();
   } catch (err) {
     console.error('Failed to create Shiki worker:', err);
     return undefined;

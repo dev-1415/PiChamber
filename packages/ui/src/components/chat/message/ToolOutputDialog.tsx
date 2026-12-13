@@ -215,7 +215,7 @@ const ToolOutputDialog: React.FC<ToolOutputDialogProps> = ({ popup, onOpenChange
                                     );
                                 }
 
-                                if (tool === 'web-search' || tool === 'websearch' || tool === 'search_web') {
+                                if (tool === 'web-search' || tool === 'websearch' || tool === 'search_web' || tool === 'web_search') {
                                     return (
                                         renderWebSearchOutput(popup.content) || (
                                             <WorkerHighlightedCode

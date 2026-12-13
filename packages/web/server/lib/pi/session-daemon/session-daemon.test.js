@@ -1732,6 +1732,63 @@ describe('Pi session daemon spike', () => {
     await client.close();
   });
 
+  it('resources.refresh tolerates runtimes without a resource loader', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'pichamber-pi-resources-refresh-'));
+    const cwd = join(root, 'project');
+    const agentDir = join(root, 'agent');
+    const endpoint = testDaemonEndpoint(root);
+    await Promise.all([mkdir(cwd), mkdir(agentDir)]);
+    daemon = createSessionDaemon({
+      endpoint, credential, cwd, agentDir,
+      createRuntime: async () => ({ session: new FakeSession(), async dispose() {} }),
+    });
+    await daemon.start();
+    const client = connectClient(endpoint);
+    await client.authenticate();
+    await expect(client.request('resources.refresh', { directory: cwd })).resolves.toMatchObject({
+      result: { refreshed: true },
+    });
+    await client.close();
+  });
+
+  it('reads and writes Pi compaction settings in the agent settings file', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'pichamber-pi-compaction-'));
+    const cwd = join(root, 'project');
+    const agentDir = join(root, 'agent');
+    const endpoint = testDaemonEndpoint(root);
+    await Promise.all([mkdir(cwd), mkdir(agentDir)]);
+    daemon = createSessionDaemon({
+      endpoint, credential, cwd, agentDir,
+      createRuntime: async () => ({ session: new FakeSession(), async dispose() {} }),
+    });
+    await daemon.start();
+    const client = connectClient(endpoint);
+    await client.authenticate();
+
+    await expect(client.request('settings.compaction.get')).resolves.toMatchObject({
+      result: {
+        compaction: { enabled: null, reserveTokens: null, keepRecentTokens: null },
+        defaults: { enabled: true, reserveTokens: 16384, keepRecentTokens: 20000 },
+      },
+    });
+    await expect(client.request('settings.compaction.set', { enabled: false, keepRecentTokens: 25000 })).resolves.toMatchObject({
+      result: { compaction: { enabled: false, reserveTokens: null, keepRecentTokens: 25000 } },
+    });
+    const written = JSON.parse(await readFile(join(agentDir, 'settings.json'), 'utf8'));
+    expect(written.compaction).toEqual({ enabled: false, keepRecentTokens: 25000 });
+    await expect(client.request('settings.compaction.get')).resolves.toMatchObject({
+      result: { compaction: { enabled: false, reserveTokens: null, keepRecentTokens: 25000 } },
+    });
+    // Errors tear the connection down by protocol design, so the invalid
+    // patch is observed as its error frame (the models.add precedent) and
+    // ends the shared connection.
+    const invalidRequestId = `request-${Math.random()}`;
+    const errorPromise = client.next((message) => message.kind === 'error');
+    client.socket.write(`${JSON.stringify({ protocolVersion: 1, kind: 'request', requestId: invalidRequestId, command: 'settings.compaction.set', payload: { reserveTokens: -1 } })}\n`);
+    await expect(errorPromise).resolves.toMatchObject({ error: { code: 'INVALID_ARGUMENT' } });
+    await client.close();
+  });
+
   it('persists project trust while streaming and refreshes after settlement', async () => {
     const root = await mkdtemp(join(tmpdir(), 'pichamber-pi-settings-busy-'));
     const endpoint = testDaemonEndpoint(root);
