@@ -176,6 +176,28 @@ extension's tool of the same name is never drawn as the plugin's.
   compact `{ mode, agentScope, results }` shape the UI reads, with updates at
   most every 250 ms. `replaceable`, so a user's own `subagent` extension wins.
   State `on`, set by its composer toggle only (default on).
+- `websearch/`: the `web_search` tool — OpenChamber's web search, ported.
+  `search-api.js` follows OpenCode's websearch provider contracts (MIT,
+  credit in its `LICENSE`): Tavily, Exa, Firecrawl, Parallel, and TinyFish,
+  keyed by the environment under OpenCode's names (`TAVILY_API_KEY`,
+  `EXA_API_KEY`, `FIRECRAWL_API_KEY`, `PARALLEL_API_KEY`, `TINYFISH_API_KEY`);
+  Tavily and TinyFish also run keyless, so search works with any model and
+  no keys. Search is model-independent — it never rides the conversation
+  model's provider. Selection follows OpenCode: `random` (the default) picks
+  among available providers with per-session affinity, 429 cooldowns
+  (`retry-after`, else 60 s), and failover across the not-yet-tried ones; a
+  named provider pins it, and a keyed provider without its key is an
+  explicit error before any request. Results use OpenCode's exact markdown
+  shape and its error messages (429/401/HTTP/unknown). The wrapper
+  (`extension.js`) gates the first use of a session behind one
+  `pichamber.choose` consent question — a dismissal counts as declined for
+  the session, plain Pi falls back to `ctx.ui.confirm`, and a runtime with no
+  UI to ask through never blocks — and adds the tool at `session_start`.
+  `replaceable`, so a user's own extension registering `web_search` wins. It
+  carries no `details.pichamberPlugin` stamp: the plugin has no native UI
+  half, and its calls draw through the shared web-search tool rows. State
+  `on` (composer toggle, default on, switched through `pi.setActiveTools`
+  like Sub-agents') and `provider` (a Settings select).
 
 Sub-agents switches its tool with the `on` value through `pi.setActiveTools`,
 so a composer toggle takes effect without recreating the runtime. It reads the

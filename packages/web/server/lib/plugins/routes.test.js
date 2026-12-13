@@ -80,7 +80,7 @@ describe('plugin routes', () => {
     const { call } = await setup();
     const { status, body } = await call('GET', '/api/pi/plugins');
     expect(status).toBe(200);
-    expect(body.plugins.map((plugin) => plugin.id)).toEqual(['visuals', 'subagents']);
+    expect(body.plugins.map((plugin) => plugin.id)).toEqual(['visuals', 'subagents', 'websearch']);
     expect(body.plugins[0]).toMatchObject({
       id: 'visuals',
       name: 'Visuals',
@@ -117,6 +117,25 @@ describe('plugin routes', () => {
         ui: 'subagents',
       },
       impact: { tools: [{ name: 'subagent', exposure: 'direct', tokens: expect.any(Number) }], hooks: [], commands: [] },
+    });
+    expect(body.plugins[2]).toMatchObject({
+      id: 'websearch',
+      name: 'Web Search',
+      icon: 'search',
+      bundled: true,
+      enabled: false,
+      state: { on: true, provider: 'random' },
+      contributes: {
+        composerToggles: [{ id: 'websearch', state: 'on', label: 'Web search', icon: 'search', description: 'Let the agent search the web' }],
+        settings: ['provider'],
+      },
+      impact: {
+        tools: [
+          { name: 'web_search', exposure: 'direct', tokens: expect.any(Number) },
+        ],
+        hooks: [],
+        commands: [],
+      },
     });
   });
 
@@ -166,6 +185,7 @@ describe('plugin routes', () => {
     expect((await service.bundledPackageNames()).sort()).toEqual([
       '@pi-chamber/plugin-subagents',
       '@pi-chamber/plugin-visuals',
+      '@pi-chamber/plugin-websearch',
     ]);
   });
 

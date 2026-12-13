@@ -136,6 +136,15 @@ const TOOL_METADATA: Record<string, ToolMetadata> = {
       { key: 'type', label: 'Search type', type: 'text' },
     ],
   },
+
+  web_search: {
+    displayName: 'Web search',
+    category: 'web',
+    outputLanguage: 'markdown',
+    inputFields: [
+      { key: 'query', label: 'Search query', type: 'text' },
+    ],
+  },
   codesearch: {
     displayName: 'Code search',
     category: 'web',

@@ -1,0 +1,10 @@
+The search providers in search-api.js follow the websearch provider
+contracts of OpenCode (https://github.com/anomalyco/opencode, MIT License):
+provider ids, environment-variable names, endpoints, request parameters,
+keyless access modes, the cooldown/failover behaviour, and the markdown
+output format. The implementation is written by PiChamber (plain
+fetch/JSON); no OpenCode code is copied, so only the contracts are theirs.
+
+The permission and consent model follows OpenChamber's chat-consent design
+(https://github.com/openchamber/openchamber), adapted to PiChamber's
+per-session question.
