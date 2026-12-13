@@ -36,7 +36,8 @@ const LiveTurnStatus: React.FC<{
     isWorking: boolean;
     startedAt?: number;
     statusText?: string;
-}> = React.memo(({ isWorking, startedAt, statusText }) => {
+    statusSuffix?: string | null;
+}> = React.memo(({ isWorking, startedAt, statusText, statusSuffix }) => {
     const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
     const extensionWorking = usePiSessionSnapshot(
         React.useCallback((state) => {
@@ -65,6 +66,10 @@ const LiveTurnStatus: React.FC<{
     const effectiveStatusText = extensionWorking?.message
         ? stripAnsi(extensionWorking.message)
         : (statusText ?? working.statusText);
+    // OpenChamber parity: the live work hint also carries subagent activity.
+    const suffixedStatusText = statusSuffix
+        ? (effectiveStatusText ? `${effectiveStatusText} · ${statusSuffix}` : statusSuffix)
+        : effectiveStatusText;
     const isGeneric = extensionWorking?.message
         ? false
         : (statusText ? false : working.isGenericStatus);
@@ -72,7 +77,7 @@ const LiveTurnStatus: React.FC<{
     return (
         <WorkingPlaceholder
             isWorking={isWorking || working.isWorking}
-            statusText={effectiveStatusText}
+            statusText={suffixedStatusText}
             isGenericStatus={isGeneric}
             isWaitingForPermission={working.isWaitingForPermission}
             retryInfo={working.retryInfo}
@@ -121,6 +126,12 @@ const TurnWorkingHeader: React.FC<TurnWorkingHeaderProps> = ({
         ? formatTurnActivityClauses(activitySummary)
         : [];
     const failed = !isLiveTurn && !isReconnecting ? (activitySummary?.failed ?? 0) : 0;
+    // While the turn runs, the live hint carries the subagent count too
+    // (OpenChamber parity); the settled line already carries the clause.
+    const liveSubagentCount = isLiveTurn ? (activitySummary?.subagents ?? 0) : 0;
+    const liveStatusSuffix = liveSubagentCount > 0
+        ? `${liveSubagentCount} sub-agent${liveSubagentCount === 1 ? '' : 's'}`
+        : null;
     const chevron = (
         <Icon
             name="arrow-right-s"
@@ -145,7 +156,7 @@ const TurnWorkingHeader: React.FC<TurnWorkingHeaderProps> = ({
                 {isLiveTurn ? (
                     <>
                         <div className="flex min-w-0 items-center overflow-hidden">
-                            <LiveTurnStatus isWorking={isWorking} startedAt={startedAt} statusText={liveStatusText} />
+                            <LiveTurnStatus isWorking={isWorking} startedAt={startedAt} statusText={liveStatusText} statusSuffix={liveStatusSuffix} />
                         </div>
                         {hasActivity ? (
                             <Button
