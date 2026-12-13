@@ -69,6 +69,7 @@ export const VSCodeSessionsSurface: React.FC = () => {
                   allowReselect
                   viewModeOverride="folder"
                   initialSearchOpen
+                  hideAddFolder
                 />
             </div>
         </div>

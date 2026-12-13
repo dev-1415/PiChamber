@@ -67,6 +67,8 @@ interface SidebarFolderTreeProps {
   hasSessionSearchQuery: boolean;
   activeProjectId: string | null;
   hideDirectoryControls: boolean;
+  /** Hides the "Add folder" row (extension surfaces scope to their workspace). */
+  hideAddFolder?: boolean;
   mobileVariant: boolean;
   alwaysShowActions: boolean;
   isInlineEditing: boolean;
@@ -115,6 +117,7 @@ const SidebarFolderTreeComponent: React.FC<SidebarFolderTreeProps> = ({
   hasSessionSearchQuery,
   activeProjectId,
   hideDirectoryControls,
+  hideAddFolder,
   mobileVariant,
   alwaysShowActions,
   isInlineEditing,
@@ -418,7 +421,7 @@ const SidebarFolderTreeComponent: React.FC<SidebarFolderTreeProps> = ({
         </div>
       ) : null}
 
-      {!hideDirectoryControls && onOpenDirectoryDialog ? (
+      {!hideDirectoryControls && !hideAddFolder && onOpenDirectoryDialog ? (
         <SidebarSessionLikeButton
           icon="add"
           mobileVariant={mobileVariant}

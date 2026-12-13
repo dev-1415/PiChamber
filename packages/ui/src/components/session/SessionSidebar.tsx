@@ -128,6 +128,8 @@ interface SessionSidebarProps {
   onNavigateAway?: () => void;
   allowReselect?: boolean;
   hideDirectoryControls?: boolean;
+  /** Hides the "Add folder" row (extension surfaces scope to their workspace). */
+  hideAddFolder?: boolean;
   showOnlyMainWorkspace?: boolean;
   /** Full-surface sessions views (the VS Code back-arrow pane) render the
    *  folder tree with search open, like OpenChamber's sessions page, whatever
@@ -144,6 +146,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
   onNavigateAway,
   allowReselect = false,
   hideDirectoryControls = false,
+  hideAddFolder = false,
   showOnlyMainWorkspace = false,
   viewModeOverride,
   initialSearchOpen = false,
@@ -1497,6 +1500,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
 
       <SidebarProjectsList
         viewMode={sidebarViewMode}
+        hideAddFolder={hideAddFolder}
         timelineBoundaries={timelineBoundaries}
         onOpenDirectoryDialog={handleOpenDirectoryDialog}
         stickyFolderHeaders={stickyZoneHeaders}
