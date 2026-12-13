@@ -355,7 +355,58 @@ const persistManualProjectOrder = (manualOrder: string[]) => {
   }
 };
 
-const initialProjects = readPersistedProjects();
+// Extension surfaces scope to their VS Code workspace: the webview knows its
+// own folder(s), and the machine-wide project registry would otherwise leak
+// every other window's folders into this window's sidebar. Folders added from
+// this surface are remembered per-origin so they survive a settings
+// re-hydration here without joining the registry view of other surfaces.
+const LOCAL_PROJECTS_KEY = 'pichamber:localProjects';
+
+const normalizeSurfacePath = (value: unknown): string | null => {
+  if (typeof value !== 'string' || value.trim().length === 0) return null;
+  return normalizeProjectPath(value).toLowerCase();
+};
+
+const extensionWorkspacePaths = (): string[] | null => {
+  if (typeof window === 'undefined') return null;
+  const vscode = (window as {
+    __PICHAMBER_VSCODE__?: { workspaceFolder?: string | null; folders?: string[] };
+  }).__PICHAMBER_VSCODE__;
+  if (!vscode) return null;
+  const folders = vscode.folders?.length ? vscode.folders : [vscode.workspaceFolder];
+  return folders.filter((folder): folder is string => typeof folder === 'string' && folder.trim().length > 0);
+};
+
+const readLocalProjects = (): string[] => {
+  try {
+    const raw = safeStorage.getItem(LOCAL_PROJECTS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+const rememberLocalProject = (path: string): void => {
+  try {
+    const next = [...new Set([...readLocalProjects(), path])];
+    safeStorage.setItem(LOCAL_PROJECTS_KEY, JSON.stringify(next));
+  } catch {
+    // ignored
+  }
+};
+
+const scopeProjectsToSurface = <T extends { path: string }>(projects: T[]): T[] => {
+  const workspacePaths = extensionWorkspacePaths();
+  if (!workspacePaths) return projects;
+  const visible = new Set([
+    ...workspacePaths.map(normalizeSurfacePath),
+    ...readLocalProjects().map(normalizeSurfacePath),
+  ].filter((value): value is string => value !== null));
+  return projects.filter((project) => visible.has(normalizeSurfacePath(project.path) ?? ''));
+};
+
+const initialProjects = scopeProjectsToSurface(readPersistedProjects());
 
 const initialActiveProjectId = initialProjects.some((project) => project.id === readPersistedActiveProjectId())
   ? readPersistedActiveProjectId()
@@ -407,6 +458,7 @@ export const useProjectsStore = create<ProjectsStore>()(
 
       const nextProjects = [...get().projects, entry];
       set({ projects: nextProjects });
+      rememberLocalProject(normalizedPath);
 
       if (streamDebugEnabled()) {
         console.info('[ProjectsStore] Added project', entry);
@@ -627,7 +679,7 @@ export const useProjectsStore = create<ProjectsStore>()(
     },
 
     synchronizeFromSettings: (settings: DesktopSettings) => {
-      const incomingProjects = sanitizeProjects(settings.projects ?? []);
+      const incomingProjects = scopeProjectsToSurface(sanitizeProjects(settings.projects ?? []));
       const current = get();
       // A document without the pointer (a post-boot settings refresh) keeps
       // this client's open folder while it still exists.

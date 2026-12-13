@@ -970,7 +970,19 @@ if (typeof window !== "undefined") {
     const detail = (event as CustomEvent<{ lastDirectory?: string } | null>).detail
     if (!detail || typeof detail !== "object") return
     if (detail.lastDirectory) {
-      useDirectoryStore.getState().confirmBootDirectory()
+      const directoryStore = useDirectoryStore.getState()
+      if (!directoryStore.currentDirectory && !directoryStore.hasPersistedDirectory) {
+        // Nothing booted locally (a fresh client origin): adopt a directory
+        // instead of opening "no folder" over the whole session list. On an
+        // extension surface the window's own workspace is the truth; elsewhere
+        // the shared setting is the user's last folder.
+        const workspaceFolder = (window as {
+          __PICHAMBER_VSCODE__?: { workspaceFolder?: string | null }
+        }).__PICHAMBER_VSCODE__?.workspaceFolder ?? null
+        directoryStore.setDirectory(workspaceFolder || detail.lastDirectory, { showOverlay: false })
+      } else {
+        directoryStore.confirmBootDirectory()
+      }
       return
     }
     const stale = normalizePath(useDirectoryStore.getState().discardUnconfirmedBootDirectory())
