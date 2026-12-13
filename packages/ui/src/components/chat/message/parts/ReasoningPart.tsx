@@ -362,7 +362,6 @@ export const ReasoningTimelineBlock: React.FC<ReasoningTimelineBlockProps> = ({
                         active={isStreaming}
                         className={cn('flex h-5 items-center typography-markdown font-medium text-[length:var(--text-markdown)] leading-none tracking-normal')}
                         style={TOOL_NORMAL_TITLE_STYLE}
-                        title={variant === 'justification' ? 'Justification' : 'Thinking'}
                     >
                         {variant === 'justification' ? 'Justification' : 'Thinking'}
                     </MinDurationShineText>
@@ -411,7 +410,11 @@ export const ReasoningTimelineBlock: React.FC<ReasoningTimelineBlockProps> = ({
                         <ScrollableOverlay
                             ref={innerScrollRef}
                             as="div"
-                            outerClassName="oc-reasoning-scroll max-h-80 w-full min-w-0"
+                            // Settled traces expand fully in one click (OpenChamber
+                            // parity): no inner scroll window once the turn is done.
+                            // The clamp stays for the live streaming window, where
+                            // the inner scroll keeps the tail pinned.
+                            outerClassName={cn('oc-reasoning-scroll w-full min-w-0', isStreaming && 'max-h-80')}
                             className="p-0"
                             useScrollShadow
                             scrollShadowSize={36}

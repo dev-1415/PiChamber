@@ -100,7 +100,6 @@ const TaskSummaryEntryRow = React.memo(({
                 <span
                     className={cn(TOOL_ROW_TITLE_CLASS, 'text-foreground/80 flex-shrink-0')}
                     style={TOOL_NORMAL_TITLE_STYLE}
-                    title={displayName}
                 >
                     {displayName}
                 </span>
