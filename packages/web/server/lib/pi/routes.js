@@ -2080,8 +2080,14 @@ export const registerPiRuntimeRoutes = (app, {
     const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
     const directory = typeof body.directory === 'string' && body.directory.length > 0 ? body.directory : undefined;
     const title = typeof body.title === 'string' && body.title.trim().length > 0 ? body.title.trim().slice(0, 200) : undefined;
-    if (!directory || prompt.length === 0 || models.length === 0
-      || models.some((model) => !model || typeof model.providerId !== 'string' || typeof model.modelId !== 'string')) {
+    // A per-lane thinking level is optional, but when present it must be a real
+    // Pi level; a malformed one fails the whole request rather than silently
+    // dropping that lane.
+    const invalidModel = (model) => !model
+      || typeof model.providerId !== 'string'
+      || typeof model.modelId !== 'string'
+      || (model.thinking !== undefined && !isPiThinkingLevel(model.thinking));
+    if (!directory || prompt.length === 0 || models.length === 0 || models.some(invalidModel)) {
       res.status(400).json({ error: { code: 'INVALID_ARGUMENT' } });
       return;
     }
@@ -2096,6 +2102,7 @@ export const registerPiRuntimeRoutes = (app, {
             directory,
             cwd: directory,
             model: { providerId: model.providerId, modelId: model.modelId },
+            ...(isPiThinkingLevel(model.thinking) ? { thinking: model.thinking } : {}),
           });
           const sessionId = created?.session?.id ?? created?.id ?? created?.sessionId;
           if (typeof sessionId !== 'string' || sessionId.length === 0) throw new Error('The daemon did not return a session id.');

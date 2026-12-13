@@ -3119,6 +3119,85 @@ describe('Pi multi-run fusion route', () => {
   });
 });
 
+describe('Pi multi-run launch route', () => {
+  const start = async (request) => {
+    const creates = [];
+    const prompts = [];
+    let sessionSeq = 0;
+    const runtime = {
+      request: async (command, payload) => {
+        if (command === 'sessions.create') {
+          creates.push(payload);
+          sessionSeq += 1;
+          return { session: { id: `lane-${sessionSeq}` } };
+        }
+        if (command === 'sessions.prompt' && typeof payload?.text === 'string') prompts.push(payload.text);
+        return request(command, payload);
+      },
+    };
+    const runs = [];
+    const multiRunStore = {
+      addRun: async (run) => { runs.push(run); },
+      list: async () => runs,
+    };
+    const app = express();
+    app.use(express.json());
+    registerPiRuntimeRoutes(app, {
+      getPiSessionDaemonRuntime: () => runtime,
+      multiRunStore,
+      archiveStore: { read: async () => ({}) },
+    });
+    const server = await listen(app);
+    return { creates, prompts, server, base: `http://127.0.0.1:${server.address().port}` };
+  };
+
+  const launch = (base, body) => fetch(`${base}/api/pi/multi-runs/launch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  it('passes each lane reasoning effort to session creation and omits it when unset', async () => {
+    const ctx = await start(async () => ({}));
+    try {
+      const response = await launch(ctx.base, {
+        directory: '/workspace',
+        prompt: 'the task',
+        models: [
+          { providerId: 'p', modelId: 'm1', thinking: 'high' },
+          { providerId: 'p', modelId: 'm2' },
+        ],
+      });
+      expect(response.status).toBe(201);
+      expect(ctx.creates.length).toBe(2);
+      expect(ctx.creates[0]).toMatchObject({ model: { providerId: 'p', modelId: 'm1' }, thinking: 'high' });
+      expect(ctx.creates[1]).toMatchObject({ model: { providerId: 'p', modelId: 'm2' } });
+      expect(Object.prototype.hasOwnProperty.call(ctx.creates[1], 'thinking')).toBe(false);
+      // Every launched lane still receives the prompt.
+      expect(ctx.prompts.length).toBe(2);
+      expect(ctx.prompts.every((text) => text === 'the task')).toBe(true);
+    } finally {
+      await close(ctx.server);
+    }
+  });
+
+  it('refuses a malformed reasoning effort instead of silently dropping the lane', async () => {
+    const ctx = await start(async () => ({}));
+    try {
+      const response = await launch(ctx.base, {
+        directory: '/workspace',
+        prompt: 'the task',
+        models: [{ providerId: 'p', modelId: 'm1', thinking: 'not-a-level' }],
+      });
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({ error: { code: 'INVALID_ARGUMENT' } });
+      expect(ctx.creates.length).toBe(0);
+    } finally {
+      await close(ctx.server);
+    }
+  });
+});
+
 describe('Pi session delete sidecar cleanup', () => {
   it('drops a deleted lane or fusion from its run group', async () => {
     const removed = [];

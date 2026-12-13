@@ -966,6 +966,11 @@ export interface PiSkillsCatalogSource {
 export interface PiMultiRunModelRef {
   providerId: string;
   modelId: string;
+  /**
+   * Per-lane Pi thinking level. Omitted means the lane runs on the model's
+   * default; the daemon clamps it to the levels the model supports.
+   */
+  thinking?: PiThinkingLevel;
 }
 
 export interface PiMultiRunMember {
